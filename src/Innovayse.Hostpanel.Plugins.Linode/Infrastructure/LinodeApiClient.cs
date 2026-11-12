@@ -249,9 +249,12 @@ internal sealed class LinodeApiClient : ILinodeApi
             return LinodeResult<LinodeInstance>.Fail(failure);
         }
 
+        // The platform can show the new plan while the instance still runs, so the plan alone does not prove that the
+        // move is over: the wait accepts it only after the instance has been seen in a state in between.
         var settled = await _waiter.WaitForAsync(
             id,
             call.Operation,
+            instance => !instance.IsSettled,
             instance => instance.PlanId == planId && instance.IsBackInItsState,
             LinodePolling.ChangeWait,
             ct);
@@ -294,7 +297,8 @@ internal sealed class LinodeApiClient : ILinodeApi
         var call = LinodeCall.Post(
             LinodeOperations.ResetPassword,
             LinodePaths.InstanceAction(id, LinodePaths.Password),
-            new LinodeRootPasswordWire(password.Value));
+            new LinodeRootPasswordWire(password.Value),
+            LinodeFailure.PasswordRejected);
         return _sender.SendAsync(call, ct);
     }
 

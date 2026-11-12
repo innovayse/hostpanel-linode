@@ -84,9 +84,21 @@ internal sealed class FakeLinode : HttpMessageHandler
     public int StaleReads { get; set; } = 1;
 
     /// <summary>
+    /// Gets or sets how many reads right after a resize already show the new plan while the status is still the one
+    /// from before the call; zero shows the old plan until the move is over.
+    /// </summary>
+    public int ResizeLeadReads { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether a resize boots an instance that was running; when false it stays off.
     /// </summary>
     public bool ResizeBoots { get; set; } = true;
+
+    /// <summary>
+    /// Gets the root passwords the platform's strength check refuses: a reset with one of them is answered with HTTP
+    /// 400.
+    /// </summary>
+    public HashSet<string> WeakPasswords { get; } = [];
 
     /// <summary>
     /// Gets or sets a value indicating whether the fake accepts every request and never answers it, until the caller
@@ -530,7 +542,8 @@ internal sealed class FakeLinode : HttpMessageHandler
     }
 
     /// <summary>
-    /// Sets the root password of an instance, which the platform allows only while the instance is off.
+    /// Sets the root password of an instance, which the platform allows only while the instance is off, and refuses
+    /// with HTTP 400 when the password is one of <see cref="WeakPasswords"/>.
     /// </summary>
     /// <param name="instance">The instance.</param>
     /// <param name="request">The request.</param>
@@ -543,7 +556,13 @@ internal sealed class FakeLinode : HttpMessageHandler
         }
 
         using var body = JsonDocument.Parse(request.Body);
-        instance.RootPassword = body.RootElement.GetProperty("root_pass").GetString();
+        var password = body.RootElement.GetProperty("root_pass").GetString();
+        if (password is not null && WeakPasswords.Contains(password))
+        {
+            return Error(HttpStatusCode.BadRequest, "Password does not meet strength requirement");
+        }
+
+        instance.RootPassword = password;
         return Json(HttpStatusCode.OK, new Dictionary<string, object?>());
     }
 
@@ -579,7 +598,10 @@ internal sealed class FakeLinode : HttpMessageHandler
     }
 
     /// <summary>
-    /// Moves an instance to another plan, powering it off and, when <see cref="ResizeBoots"/> says so, on again.
+    /// Moves an instance to another plan, powering it off and, when <see cref="ResizeBoots"/> says so, on again. The
+    /// move is shown as the status <c>migrating</c>: the API documents a resize as a migration to a new host, and its
+    /// status list has no word for a resize. The first <see cref="ResizeLeadReads"/> reads show the new plan before the
+    /// status has left the one from before the call, and the move itself then keeps showing the new plan.
     /// </summary>
     /// <param name="instance">The instance.</param>
     /// <param name="request">The request.</param>
@@ -595,9 +617,10 @@ internal sealed class FakeLinode : HttpMessageHandler
         }
 
         var wasRunning = instance.Status == "running";
+        var before = instance.Snapshot();
         instance.Change(
             ActionPolls,
-            "resizing",
+            "migrating",
             () =>
             {
                 instance.Plan = plan.Id;
@@ -607,6 +630,13 @@ internal sealed class FakeLinode : HttpMessageHandler
         if (wasRunning && !ResizeBoots)
         {
             instance.Status = "offline";
+        }
+
+        if (ResizeLeadReads > 0)
+        {
+            instance.Before = before with { Plan = plan.Id };
+            instance.StaleReads = ResizeLeadReads;
+            instance.Shown = new FakeState("migrating", plan.Id);
         }
 
         return empty;

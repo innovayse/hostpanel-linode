@@ -9,9 +9,11 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Domain;
 /// Decides what an error answer of Linode means. Linode answers an error with an <c>errors</c> list in which every
 /// entry has a <c>reason</c>, and that shape is what tells an answer of Linode from an answer of a proxy in front of
 /// it. The decision uses the HTTP status and that shape. The one reason that is compared is <c>Not found</c>, the
-/// platform's own text for a resource that does not exist, and only for the status 404; no other text is read,
-/// because a reason can echo what the caller sent. An answer that is not one of the clear, final refusals below is
-/// not classified, and the caller throws, so the host retries.
+/// platform's own text for a resource that does not exist, and only for the status 404; no other text is read, because
+/// a reason can echo what the caller sent. A 400 covers any invalid data in a request, so it is a refusal only on a
+/// call that names what it means, because the body that call sends is the only data the platform could find invalid. An
+/// answer that is not one of the clear, final refusals below is not classified, and the caller throws, so the host
+/// retries.
 /// </summary>
 public static class LinodeErrors
 {
@@ -28,10 +30,18 @@ public static class LinodeErrors
     /// The <c>reason</c> of every entry of the <c>errors</c> list of the body, or <see langword="null"/> when the body
     /// is not Linode's error shape (no list, an empty list, an entry without a reason, or not JSON at all).
     /// </param>
+    /// <param name="badRequest">
+    /// What an HTTP 400 stands for on the call that was answered, or <see langword="null"/> when a 400 to that call
+    /// leaves the outcome unknown. A call names a meaning only when the body it sent is the only data the platform
+    /// could find invalid.
+    /// </param>
     /// <returns>
     /// The failure, or <see langword="null"/> when the answer is transient or unknown and the caller must throw.
     /// </returns>
-    public static LinodeFailure? Classify(HttpStatusCode httpStatus, IReadOnlyList<string>? reasons)
+    public static LinodeFailure? Classify(
+        HttpStatusCode httpStatus,
+        IReadOnlyList<string>? reasons,
+        LinodeFailure? badRequest = null)
     {
         if (reasons is null || reasons.Count == 0)
         {
@@ -42,6 +52,7 @@ public static class LinodeErrors
         {
             HttpStatusCode.NotFound => reasons is [NotFoundReason] ? LinodeFailure.NotFound : null,
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => LinodeFailure.AccessDenied,
+            HttpStatusCode.BadRequest => badRequest,
             _ => null,
         };
     }
@@ -63,6 +74,7 @@ public static class LinodeErrors
         return failure switch
         {
             LinodeFailure.AccessDenied => PanelRefusalReason.AccessDenied,
+            LinodeFailure.PasswordRejected => PanelRefusalReason.PasswordRejected,
             LinodeFailure.NotFound => throw new LinodeApiException(
                 LinodeApiFailureKind.Unexpected,
                 "the platform answered that a resource does not exist where it was expected"),

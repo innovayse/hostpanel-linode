@@ -27,8 +27,8 @@ id (for example `g6-nanode-1`), an image is a Linode image id (for example `lino
 | Suspend, unsuspend | `PUT /linode/instances/{id}` tags, `shutdown` | Suspend writes the tag `hostpanel-suspended` first, then shuts the instance down. Start, reboot, plan change, rebuild and password reset are refused with `AccessDenied` while the tag is set. Unsuspend removes the tag and does not boot the instance. All other tags are kept. |
 | Terminate | `DELETE /linode/instances/{id}` | Really deletes the instance and waits until the platform no longer holds it. Only the platform's own 404 answer, whose body is its `Not found` error, counts as already gone (`AlreadyApplied`). |
 | Rebuild | `POST /linode/instances/{id}/rebuild` | Installs the image and sets the root password the host sent (`root_pass`), erases the disks, and boots. Answers no generated password. The wait takes the instance as up only after it has been seen to change, because the platform may go on showing the old state for a moment. |
-| Change plan | `POST /linode/instances/{id}/resize` | The plan is looked up in the region of the instance. A plan with a smaller disk than the instance has is refused (`Other`). A running instance is marked first (see below). The call is the documented cold migration: the platform powers the instance off, moves it and powers it on again. The plugin sends no boot of its own; it waits until the platform shows the instance on the plan and, for a marked instance, running. A platform that leaves a marked instance off is thrown as unsettled after the wait, and the retry boots it. |
-| Reset root password | `POST .../shutdown`, `POST /linode/instances/{id}/password`, `POST .../boot` | The platform documents the call as needing a powered off instance. The password is checked first: one outside 7 to 128 characters is `PasswordRejected` and nothing is changed. A running instance is then marked, shut down, given the password (`root_pass`) and booted again. If a step is thrown after the shutdown, the plugin tries to boot the instance and remove the mark, and throws the original failure; a failed try leaves the mark, and the retry restores the instance. |
+| Change plan | `POST /linode/instances/{id}/resize` | The plan is looked up in the region of the instance. A plan with a smaller disk than the instance has is refused (`Other`). A running instance is marked first (see below). The call is the documented cold migration: the platform powers the instance off, moves it and powers it on again. The plugin sends no boot of its own; it waits until the platform shows the instance on the plan and, for a marked instance, running. The platform may show the new plan while the instance still runs, so the move counts as over only after the instance has been seen in a state in between (the API has no word for a resize; it is a move to another host, which the status list calls `migrating`). A platform that leaves a marked instance off, or a move the wait never sees, is thrown as unsettled after the wait, and the retry finishes it. |
+| Reset root password | `POST .../shutdown`, `POST /linode/instances/{id}/password`, `POST .../boot` | The platform documents the call as needing a powered off instance. The length of the password is checked first: one outside 7 to 128 characters (the plugin's own limit for a reset, see below) is `PasswordRejected` and nothing is changed. A running instance is then marked, shut down, given the password (`root_pass`) and booted again. The platform judges the strength of the password itself and documents no call that checks it without applying it, so a weak password is found only by the reset call, after the shutdown: the answer is HTTP 400, which the plugin takes as `PasswordRejected`, a final answer the host does not retry, after it has booted the instance again and removed the mark. If another step is thrown after the shutdown, the plugin tries to boot the instance and remove the mark, and throws the original failure; a failed try leaves the mark, and the retry restores the instance. |
 | Console | none | The API has no call for it (Lish works over SSH). A known instance answers `NotSupported`. |
 | Usage | `GET /linode/instances/{id}` | Power state, the memory and disk of the plan and the monthly traffic the plan allows, in bytes. No processor or in use figures. |
 | Plans, images | `GET /linode/types`, `GET /regions/{region}/availability`, `GET /images` | Every page is read. A plan the stock list of the region does not name as in stock is left out, and images that are private, deprecated or not yet available are left out. |
@@ -90,7 +90,11 @@ account. The token needs the scopes `linodes:read_write` and `images:read_only`;
 - **Status words.** `stopped` is the platform's maintenance mode and is read as powered off, like `offline`. An
   instance in `billing_suspension` is shown as suspended and is never settled, so an operation that needs a settled
   instance throws until the account has put it right.
-- **Root passwords** are 7 to 128 characters for a create, a rebuild and a reset, as the API documents.
+- **Root passwords** are 7 to 128 characters for a create and a rebuild, as the API documents (`minLength` and
+  `maxLength` of `root_pass`). The API documents no length limit for a reset: the same 7 to 128 is the plugin's own
+  cautious choice there, so a password the platform would refuse for its length never costs a shutdown. Whether a
+  password is strong enough is the platform's own calculation; the assumptions below say what the plugin does when the
+  platform says no.
 
 ## Assumptions to verify against a real account
 
@@ -114,15 +118,31 @@ not against the real API. These points have not been checked and have to be befo
 - `POST .../boot`, `.../shutdown`, `.../reboot`, `.../resize` and `.../rebuild` take no or the documented body and answer
   `200`; a boot without a body is accepted. The instance shows `booting`, `shutting_down` or `rebuilding` on the way, and
   an instance that is off shows `offline` (the word `stopped` is read as off too).
-- `POST .../resize` with `allow_auto_disk_resize` grows the disks, powers the instance off, moves it (a cold
-  migration) and powers it on again if it ran before. The plan shown on the instance changes by the end of the move at
-  the latest. When the platform does not power the instance on, the wait ends as unsettled and the retry boots it.
+- `POST .../resize` with `allow_auto_disk_resize` grows the disks, powers the instance off, moves it (a cold migration)
+  and powers it on again if it ran before. The API documents a resize as a migration to a new host, and its status list
+  has no word for a resize (there is no `resizing`), so the plugin expects the instance to show a state other than
+  `running`, `offline` and `stopped`, `migrating` among them, for at least one poll of three seconds. The plan shown on
+  the instance may change before that state shows, which is why the plan alone does not end the wait. When the platform
+  never shows such a state within the wait, or does not power the instance on, the wait ends as unsettled and the retry
+  finishes the job.
 - `POST .../rebuild` sets `root_pass` and erases the disks, and after it the platform shows the instance as changing (not
   `running`) for at least one poll of three seconds before it is `running` again.
 - `PUT /linode/instances/{id}` with `tags` replaces all tags and keeps other members. A tag of 3 to 50 characters of lower
   case letters, digits and hyphens is accepted.
 - `POST /linode/instances/{id}/password` takes `{"root_pass": "..."}` and works on a powered off instance. The platform
   needs no waiting after it before a boot.
+- A password that the strength check of the platform refuses is answered to that call with HTTP 400 and an error body in
+  the platform's shape. The API documents the error (`Password does not meet strength requirement`) but not its HTTP
+  status. Its page for 400 describes a problem with the request data, such as an invalid body, and the call carries
+  nothing but the password, which the plugin sends only after it has seen the instance powered off and settled. So the
+  plugin reads every 400 to this call as a refused password (`PasswordRejected`) and never reads the error text. This
+  has to be seen on a real account.
+- **Open question:** the documentation does not say whether the platform checks the strength of a password before it
+  checks that the instance is powered off, and the API reference (version 4.215.0) lists no call that checks a password
+  without applying it. If the strength were checked first, a reset sent to a running instance would reveal a weak
+  password without a shutdown. That order is not documented, and a 400 for an instance that is not powered off would
+  look the same as a 400 for a weak password, so the plugin sends nothing before the shutdown. A weak password costs one
+  shutdown and one boot, and no retry, because `PasswordRejected` is final.
 - An instance lists its IPv4 addresses (public and private) in `ipv4` and its IPv6 address with a prefix length in `ipv6`;
   its `specs` give `disk` and `memory` in megabytes and `transfer` in gigabytes.
 - Public images have `is_public` true, `deprecated` false and `status` `available`; their ids are the ones accepted as

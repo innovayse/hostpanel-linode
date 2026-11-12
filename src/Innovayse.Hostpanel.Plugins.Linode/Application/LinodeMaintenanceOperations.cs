@@ -98,17 +98,20 @@ internal sealed class LinodeMaintenanceOperations
 
     /// <summary>
     /// Sets the root password of an instance. The platform does it only while the instance is off, so a running
-    /// instance is marked, shut down, given the password and booted again. The password is checked before anything is
-    /// changed. An answer that leaves the outcome unknown, once the instance has been shut down, makes the plugin try
-    /// to bring the instance back to the running state and is then thrown again.
+    /// instance is marked, shut down, given the password and booted again. The length of the password is checked before
+    /// anything is changed. Its strength cannot be: the platform calculates it internally and the documentation names
+    /// no call that checks a password without applying it. A password the platform refuses (HTTP 400) is answered as
+    /// <c>PasswordRejected</c>, a final answer the host does not retry, so a weak password costs one shutdown and boot
+    /// and not one for every retry. An answer that leaves the outcome unknown, once the instance has been shut down,
+    /// makes the plugin try to bring the instance back to the running state and is then thrown again.
     /// </summary>
     /// <param name="api">The client of the account.</param>
     /// <param name="context">The instance and the new password.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
     /// A password answer that holds no generated password, because the requested one was applied;
-    /// <c>PasswordRejected</c> for a password outside the length limits of the platform; or the refusal of the
-    /// platform.
+    /// <c>PasswordRejected</c> for a password outside the length limits of the plugin or one the platform refuses; or
+    /// the refusal of the platform.
     /// </returns>
     /// <exception cref="LinodeApiException">
     /// The platform answered something that leaves the outcome unknown, or the instance is changing state.

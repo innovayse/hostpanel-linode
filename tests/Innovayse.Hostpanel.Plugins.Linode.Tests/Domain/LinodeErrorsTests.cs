@@ -63,6 +63,33 @@ public sealed class LinodeErrorsTests
     }
 
     /// <summary>
+    /// A bad request is a failure only when the call names what it means, whatever the reason says, and only for the
+    /// platform's error shape.
+    /// </summary>
+    [Fact]
+    public void Classify_BadRequestOnACallThatNamesItsMeaning_IsThatFailureForTheErrorShapeOnly()
+    {
+        Assert.Equal(
+            LinodeFailure.PasswordRejected,
+            LinodeErrors.Classify(HttpStatusCode.BadRequest, ["any reason"], LinodeFailure.PasswordRejected));
+        Assert.Null(LinodeErrors.Classify(HttpStatusCode.BadRequest, null, LinodeFailure.PasswordRejected));
+        Assert.Null(LinodeErrors.Classify(HttpStatusCode.BadRequest, [], LinodeFailure.PasswordRejected));
+    }
+
+    /// <summary>
+    /// The meaning a call gives to a bad request does not leak into any other status.
+    /// </summary>
+    /// <param name="status">The status.</param>
+    [Theory]
+    [InlineData(HttpStatusCode.Conflict)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public void Classify_OtherStatusOnACallThatNamesAMeaningForBadRequest_IsNull(HttpStatusCode status)
+    {
+        Assert.Null(LinodeErrors.Classify(status, ["any reason"], LinodeFailure.PasswordRejected));
+    }
+
+    /// <summary>
     /// The kind follows the status.
     /// </summary>
     [Fact]
@@ -74,13 +101,25 @@ public sealed class LinodeErrorsTests
     }
 
     /// <summary>
-    /// An access failure becomes a refusal; a missing resource where it is not expected is thrown.
+    /// An access failure and a refused password become refusals; a missing resource where it is not expected is thrown.
     /// </summary>
     [Fact]
-    public void ToRefusal_AccessDeniedIsARefusalAndNotFoundIsThrown()
+    public void ToRefusal_AccessDeniedAndPasswordRejectedAreRefusalsAndNotFoundIsThrown()
     {
         Assert.Equal(PanelRefusalReason.AccessDenied, LinodeErrors.ToRefusal(LinodeFailure.AccessDenied));
+        Assert.Equal(PanelRefusalReason.PasswordRejected, LinodeErrors.ToRefusal(LinodeFailure.PasswordRejected));
         Assert.Throws<LinodeApiException>(() => LinodeErrors.ToRefusal(LinodeFailure.NotFound));
+    }
+
+    /// <summary>
+    /// The failures have the explicit values the plugin documents.
+    /// </summary>
+    [Fact]
+    public void Failures_HaveExplicitValues()
+    {
+        Assert.Equal(1, (int)LinodeFailure.NotFound);
+        Assert.Equal(2, (int)LinodeFailure.AccessDenied);
+        Assert.Equal(3, (int)LinodeFailure.PasswordRejected);
     }
 
     /// <summary>

@@ -10,12 +10,14 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Domain;
 public sealed record LinodeRootPassword(string Value)
 {
     /// <summary>
-    /// The fewest characters Linode accepts in a root password.
+    /// The fewest characters the API documents for a root password in a create and a rebuild. The documentation names
+    /// no limit for a reset; the plugin applies this one there too, as its own cautious choice.
     /// </summary>
     public const int MinLength = 7;
 
     /// <summary>
-    /// The most characters Linode accepts in a root password.
+    /// The most characters the API documents for a root password in a create and a rebuild. The documentation names no
+    /// limit for a reset; the plugin applies this one there too, as its own cautious choice.
     /// </summary>
     public const int MaxLength = 128;
 
@@ -25,8 +27,10 @@ public sealed record LinodeRootPassword(string Value)
     public const string Mask = "***";
 
     /// <summary>
-    /// Gets a value indicating whether the password is within the length limits of the platform. Its strength rules
-    /// are the platform's: a password it finds too weak is answered with an error, which is thrown.
+    /// Gets a value indicating whether the password is within the length limits the plugin applies. Its strength is the
+    /// platform's to judge: it is calculated internally, so the plugin cannot repeat it. A create or a rebuild with a
+    /// password the platform finds too weak is answered with HTTP 400, which is thrown; a reset turns the 400 into a
+    /// <c>PasswordRejected</c> refusal (see <see cref="Enums.LinodeFailure.PasswordRejected"/>).
     /// </summary>
     public bool IsWithinLimits => Value.Length is >= MinLength and <= MaxLength;
 

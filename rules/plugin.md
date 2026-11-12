@@ -60,7 +60,9 @@ creates the plugin and the plugin has to compose itself. `Architecture/LayerDepe
   unknown (a transient answer, a rate limit, a locked server, a timeout), so the host retries.
 - **A refusal is decided from the HTTP status and the shape of the error body** (an `errors` list in which every entry
   has a `reason`). The one reason that is compared is the platform's own `Not found` of a `404`; no other message text
-  is read, and none is returned or logged.
+  is read, and none is returned or logged. A `400` covers any invalid data in a request, so it is a refusal only on a
+  call that names its meaning: the call that resets a root password sends nothing but the password, so a `400` to it is
+  `PasswordRejected`. A `400` to any other call is thrown.
 - **A rate limit (429) and a server error (5xx) are thrown**, never turned into an outcome.
 - **Every read of an answer is bounded**: by a size limit and by a deadline, so a slow or endless answer cannot hold a worker.
 - **A state change is waited for within a bounded time** and a change that has not happened by then is thrown.
