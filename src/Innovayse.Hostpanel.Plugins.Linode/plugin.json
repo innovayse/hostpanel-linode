@@ -1,0 +1,39 @@
+{
+  "manifestVersion": 2,
+  "id": "linode",
+  "name": "Linode",
+  "version": "1.0.0",
+  "author": "Innovayse",
+  "description": "Virtual servers on Linode (Akamai): create, start, shut down, reboot, suspend, unsuspend, delete, rebuild, change the plan, reset the root password, usage, plan and image lists and instance listing.",
+  "type": "Provisioning",
+  "category": "Hosting / Provisioning",
+  "color": "#009bde",
+  "tags": ["hosting", "provisioning", "virtual-server", "cloud", "linode", "akamai"],
+  "icon": "assets/icon.svg",
+  "entryPoint": "Innovayse.Hostpanel.Plugins.Linode.Application.LinodeProvisioningProvider",
+  "sdkVersion": "1.0",
+  "license": "Proprietary",
+  "minHostVersion": "0.4.0",
+  "permissions": [],
+  "documentationUrl": "https://github.com/innovayse/hostpanel-linode#readme",
+  "supportUrl": "https://github.com/innovayse/hostpanel-linode/issues",
+  "showInIntegrations": true,
+  "integrationsCategory": "Provisioning",
+  "capabilities": [
+    "virtualServer",
+    "virtualServerList"
+  ],
+  "serverModules": [
+    "linode"
+  ],
+  "settings": [
+    {
+      "key": "region",
+      "label": "Region",
+      "type": "text",
+      "required": true,
+      "description": "The id of the Linode region new servers are created in, for example us-east. Lower case letters, digits and hyphens.",
+      "placeholder": "us-east"
+    }
+  ]
+}
