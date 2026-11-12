@@ -122,7 +122,8 @@ public interface ILinodeApi
     /// <summary>
     /// Moves an instance to another plan and waits until it has settled on it. The platform powers an instance that
     /// ran before back on once it is moved, and the wait takes that as part of the move: an instance that carries the
-    /// mark of a power off is not settled until it runs.
+    /// mark of a power off is not settled until it runs. The platform can show the new plan while the instance still
+    /// runs, so the move counts as over only after the instance has been seen in a state in between.
     /// </summary>
     /// <param name="id">The platform's id of the instance.</param>
     /// <param name="planId">The id of the plan.</param>
@@ -150,6 +151,9 @@ public interface ILinodeApi
     /// <param name="id">The platform's id of the instance.</param>
     /// <param name="password">The password to set.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>Success, or the refusal.</returns>
+    /// <returns>
+    /// Success, or the refusal; <c>PasswordRejected</c> when the platform answers HTTP 400, because the password is the
+    /// only data this call carries that it could find invalid.
+    /// </returns>
     Task<LinodeResult> ResetRootPasswordAsync(long id, LinodeRootPassword password, CancellationToken ct);
 }

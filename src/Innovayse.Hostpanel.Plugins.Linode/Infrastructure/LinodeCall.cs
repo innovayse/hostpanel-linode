@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Innovayse.Hostpanel.Plugins.Linode.Domain.Enums;
 
 namespace Innovayse.Hostpanel.Plugins.Linode.Infrastructure;
 
@@ -13,13 +14,18 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Infrastructure;
 /// <param name="Query">The query arguments in clear text.</param>
 /// <param name="Body">The JSON text sent as the body, or <see langword="null"/> for none.</param>
 /// <param name="Filter">The JSON text sent in the filter header, or <see langword="null"/> for none.</param>
+/// <param name="BadRequest">
+/// What an HTTP 400 answer to this call means, or <see langword="null"/> when a 400 leaves the outcome unknown. It is
+/// set only for a call whose body is the only data the platform could find invalid.
+/// </param>
 internal sealed record LinodeCall(
     HttpMethod Method,
     string Operation,
     string Path,
     IReadOnlyList<KeyValuePair<string, string>> Query,
     string? Body,
-    string? Filter)
+    string? Filter,
+    LinodeFailure? BadRequest = null)
 {
     /// <summary>
     /// Describes a read.
@@ -75,6 +81,22 @@ internal sealed record LinodeCall(
         where TBody : class
     {
         return new LinodeCall(HttpMethod.Post, operation, path, [], Serialize(body), null);
+    }
+
+    /// <summary>
+    /// Describes a call that starts something and sends a body that is the only data the platform could find invalid,
+    /// so an HTTP 400 answer to it has a meaning of its own.
+    /// </summary>
+    /// <typeparam name="TBody">The Wire record that describes the body.</typeparam>
+    /// <param name="operation">The label of the call.</param>
+    /// <param name="path">The path below the version segment.</param>
+    /// <param name="body">The body.</param>
+    /// <param name="badRequest">What an HTTP 400 answer to the call means.</param>
+    /// <returns>The call.</returns>
+    public static LinodeCall Post<TBody>(string operation, string path, TBody body, LinodeFailure badRequest)
+        where TBody : class
+    {
+        return new LinodeCall(HttpMethod.Post, operation, path, [], Serialize(body), null, badRequest);
     }
 
     /// <summary>

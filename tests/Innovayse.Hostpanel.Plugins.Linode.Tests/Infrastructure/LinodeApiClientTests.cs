@@ -715,6 +715,43 @@ public sealed class LinodeApiClientTests
     }
 
     /// <summary>
+    /// A platform that shows the new plan while the instance still runs does not end the wait early: the move counts as
+    /// over only after the instance has been seen migrating, so the wait outlasts the reads that show the new plan
+    /// first and the read that shows the move.
+    /// </summary>
+    [Fact]
+    public async Task Resize_PlatformShowsTheNewPlanBeforeTheStatusLeavesRunning_WaitsUntilTheMoveHasBeenSeen()
+    {
+        var instance = Cloud.AddInstance("web-0142");
+        Cloud.ResizeLeadReads = 2;
+
+        var result = await Client().ResizeAsync(instance.Id, "g6-standard-2", CancellationToken.None);
+
+        Assert.Null(result.Failure);
+        Assert.Equal("g6-standard-2", result.Value.PlanId);
+        Assert.True(result.Value.IsRunning);
+        Assert.Equal(Cloud.ResizeLeadReads + Cloud.ActionPolls, Clock.Pauses);
+    }
+
+    /// <summary>
+    /// A move that the platform never shows, because it keeps the old status with the new plan, is thrown as unsettled
+    /// after the bounded wait instead of being taken for finished.
+    /// </summary>
+    [Fact]
+    public async Task Resize_MoveNeverShows_ThrowsUnsettledAfterNinetySeconds()
+    {
+        var instance = Cloud.AddInstance("web-0142");
+        Cloud.ResizeLeadReads = 1000;
+
+        var thrown = await Assert.ThrowsAsync<LinodeApiException>(
+            () => Client().ResizeAsync(instance.Id, "g6-standard-2", CancellationToken.None));
+
+        Assert.Equal(LinodeApiFailureKind.Unsettled, thrown.Kind);
+        Assert.Contains("did not show the change", thrown.Message, StringComparison.Ordinal);
+        Assert.Equal(TimeSpan.FromSeconds(90), Clock.Elapsed);
+    }
+
+    /// <summary>
     /// An instance that carries the mark of a power off is settled only when the platform has booted it, and the client
     /// sends no boot of its own.
     /// </summary>
@@ -747,6 +784,46 @@ public sealed class LinodeApiClientTests
 
         Assert.Equal(LinodeApiFailureKind.Unsettled, thrown.Kind);
         Assert.Equal(0, Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
+    }
+
+    /// <summary>
+    /// A bad request to the call that resets a root password is a refused password, whatever the reason says, because
+    /// the password is the only data that call carries; it is logged as a warning with the call and the status.
+    /// </summary>
+    [Fact]
+    public async Task ResetRootPassword_BadRequest_IsAPasswordRejectedFailureWhateverTheReasonSays()
+    {
+        var instance = Cloud.AddInstance("web-0142", "offline");
+        Cloud.Override = _ => FakeLinode.Error(HttpStatusCode.BadRequest, "label web-0142 is already used");
+
+        var result = await Client().ResetRootPasswordAsync(
+            instance.Id,
+            new LinodeRootPassword("Sample-pass-9154"),
+            CancellationToken.None);
+
+        Assert.Equal(LinodeFailure.PasswordRejected, result.Failure);
+        var warning = Assert.Single(Log.Entries);
+        Assert.Equal("Linode reset root password was refused (HTTP 400).", warning.Text);
+    }
+
+    /// <summary>
+    /// A bad request to the call that resets a root password whose body is not the platform's error shape, such as the
+    /// page of a proxy, is not a refusal but is thrown.
+    /// </summary>
+    [Fact]
+    public async Task ResetRootPassword_BadRequestWithoutTheErrorShape_IsThrown()
+    {
+        var instance = Cloud.AddInstance("web-0142", "offline");
+        Cloud.Override = _ => Text(HttpStatusCode.BadRequest, "<html>Bad request</html>");
+
+        var thrown = await Assert.ThrowsAsync<LinodeApiException>(
+            () => Client().ResetRootPasswordAsync(
+                instance.Id,
+                new LinodeRootPassword("Sample-pass-9154"),
+                CancellationToken.None));
+
+        Assert.Equal(LinodeApiFailureKind.Unexpected, thrown.Kind);
+        Assert.Equal("Linode reset root password failed with HTTP 400: unexpected answer.", thrown.Message);
     }
 
     /// <summary>

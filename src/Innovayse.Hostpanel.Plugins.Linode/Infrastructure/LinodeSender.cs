@@ -14,12 +14,12 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Infrastructure;
 /// <summary>
 /// Sends one call on the client the host's transport provides and reads its answer, within the limits of
 /// <see cref="LinodeLimits"/>. A success is the JSON the caller asked for. An error answer is decided from its HTTP
-/// status and the shape of its body (<see cref="LinodeErrors.Classify"/>): a clear, final refusal comes back
-/// as a failure, everything else (a rate limit, a server error, any other client error, a redirect, an answer from
-/// another address, a body that is not the platform's JSON, an answer that is too large or too slow, a platform that
-/// cannot be reached) is thrown as a <see cref="LinodeApiException"/> that has a kind and no inner exception, because
-/// the message of a transport fault holds the host and the port. It logs the label of the call and the HTTP status, and
-/// nothing the platform said.
+/// status and the shape of its body (<see cref="LinodeErrors.Classify"/>): a clear, final refusal comes back as a
+/// failure, everything else (a rate limit, a server error, any client error that is not a clear refusal, a 400 included
+/// unless the call names its meaning, a redirect, an answer from another address, a body that is not the platform's
+/// JSON, an answer that is too large or too slow, a platform that cannot be reached) is thrown as a
+/// <see cref="LinodeApiException"/> that has a kind and no inner exception, because the message of a transport fault
+/// holds the host and the port. It logs the label of the call and the HTTP status, and nothing the platform said.
 /// </summary>
 internal sealed class LinodeSender
 {
@@ -254,7 +254,7 @@ internal sealed class LinodeSender
                 return LinodeResult<LinodeReply>.Accept(new LinodeReply(response.StatusCode, text));
             }
 
-            if (LinodeErrors.Classify(response.StatusCode, ReadErrorReasons(text)) is { } failure)
+            if (LinodeErrors.Classify(response.StatusCode, ReadErrorReasons(text), call.BadRequest) is { } failure)
             {
                 _logger.LogWarning(
                     "Linode {Operation} was refused (HTTP {Status}).",

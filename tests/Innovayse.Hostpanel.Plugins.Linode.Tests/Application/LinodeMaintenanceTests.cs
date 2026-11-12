@@ -20,6 +20,11 @@ public sealed class LinodeMaintenanceTests
     private const string Mark = "hostpanel-was-running";
 
     /// <summary>
+    /// A password that is within the length limits and that the fake platform's strength check refuses; synthetic.
+    /// </summary>
+    private const string WeakPassword = "Weak-pass-1111";
+
+    /// <summary>
     /// Gets the harness the test runs on.
     /// </summary>
     private ProviderHarness Harness { get; } = new();
@@ -117,6 +122,29 @@ public sealed class LinodeMaintenanceTests
         Assert.Equal("running", instance.Status);
         Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
         Assert.DoesNotContain(Mark, instance.Tags);
+    }
+
+    /// <summary>
+    /// A platform that shows the new plan while the instance still runs does not end the plan change early: the plugin
+    /// waits until it has seen the instance migrate, so it neither throws for an instance that is still moving nor
+    /// takes the mark off before the move is over.
+    /// </summary>
+    [Fact]
+    public async Task ChangePlan_PlatformShowsTheNewPlanBeforeTheInstanceMigrates_WaitsForTheMoveAndRestoresTheState()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142");
+        Harness.Cloud.ResizeLeadReads = 1;
+
+        var result = await Harness.Provider.ChangePlanAsync(
+            ChangePlan(instance, "g6-standard-4"),
+            CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
+        Assert.Equal("g6-standard-4", instance.Plan);
+        Assert.Equal("running", instance.Status);
+        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
+        Assert.Equal(Harness.Cloud.ResizeLeadReads + Harness.Cloud.ActionPolls, Harness.Clock.Pauses);
     }
 
     /// <summary>
@@ -432,21 +460,90 @@ public sealed class LinodeMaintenanceTests
     }
 
     /// <summary>
-    /// A password outside the platform's length limits is refused before anything is changed, so a running instance
-    /// is not shut down for it.
+    /// A password outside the length limits the plugin applies to a reset, too short or too long, is refused before
+    /// anything is changed, so a running instance is not shut down for it.
     /// </summary>
-    /// <param name="password">The password.</param>
+    /// <param name="length">The length of the password.</param>
     [Theory]
-    [InlineData("short")]
-    [InlineData("sixsix")]
-    public async Task ResetRootPassword_PasswordOutsideTheLimits_IsRefusedWithPasswordRejected(string password)
+    [InlineData(0)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(129)]
+    public async Task ResetRootPassword_PasswordOutsideTheLimits_IsRefusedWithPasswordRejected(int length)
     {
         var instance = Harness.Cloud.AddInstance("web-0142");
 
-        var result = await Harness.Provider.ResetRootPasswordAsync(Reset(instance, password), CancellationToken.None);
+        var result = await Harness.Provider.ResetRootPasswordAsync(
+            Reset(instance, new string('p', length)),
+            CancellationToken.None);
 
         Assert.Equal(PanelRefusalReason.PasswordRejected, result.Reason);
         Assert.Equal(0, Harness.Cloud.Requests.Count(request => request.Method != HttpMethod.Get));
+    }
+
+    /// <summary>
+    /// A password of exactly the shortest or the longest length the plugin applies is not refused for its length.
+    /// </summary>
+    /// <param name="length">The length of the password.</param>
+    [Theory]
+    [InlineData(7)]
+    [InlineData(128)]
+    public async Task ResetRootPassword_PasswordAtTheLimits_IsSet(int length)
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142", "offline");
+        var password = new string('p', length);
+
+        var result = await Harness.Provider.ResetRootPasswordAsync(
+            Reset(instance, password),
+            CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
+        Assert.Equal(password, instance.RootPassword);
+    }
+
+    /// <summary>
+    /// A password that passes the length check but that the platform's strength check refuses answers HTTP 400. The
+    /// plugin reads that as a refused password, a final answer the host does not retry, and has by then brought the
+    /// instance back to the running state with the mark off, so no retry shuts the instance down again.
+    /// </summary>
+    [Fact]
+    public async Task ResetRootPassword_PasswordTheStrengthCheckRefuses_RestoresTheStateAndAnswersPasswordRejected()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142");
+        Harness.Cloud.WeakPasswords.Add(WeakPassword);
+
+        var result = await Harness.Provider.ResetRootPasswordAsync(
+            Reset(instance, WeakPassword),
+            CancellationToken.None);
+
+        Assert.Equal(PanelRefusalReason.PasswordRejected, result.Reason);
+        Assert.Equal("running", instance.Status);
+        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.Null(instance.RootPassword);
+        Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/shutdown"));
+        Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/password"));
+        Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
+        var warning = Assert.Single(Harness.Log.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.Equal("Linode reset root password was refused (HTTP 400).", warning.Text);
+    }
+
+    /// <summary>
+    /// A refused password on an instance that was off leaves it off and unmarked, and starts nothing.
+    /// </summary>
+    [Fact]
+    public async Task ResetRootPassword_PasswordTheStrengthCheckRefusesOnAnOfflineInstance_StaysOffAndUnmarked()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142", "offline");
+        Harness.Cloud.WeakPasswords.Add(WeakPassword);
+
+        var result = await Harness.Provider.ResetRootPasswordAsync(
+            Reset(instance, WeakPassword),
+            CancellationToken.None);
+
+        Assert.Equal(PanelRefusalReason.PasswordRejected, result.Reason);
+        Assert.Equal("offline", instance.Status);
+        Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Put, $"linode/instances/{instance.Id}"));
+        Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
     }
 
     /// <summary>

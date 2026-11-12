@@ -16,4 +16,11 @@ public enum LinodeFailure
     /// The API token is invalid or may not do this: HTTP 401 or 403 with an error body in the platform's error shape.
     /// </summary>
     AccessDenied = 2,
+
+    /// <summary>
+    /// The platform refused the root password: it answered HTTP 400, with an error body in the platform's error shape,
+    /// to the call that resets a root password. That call carries nothing else the platform could find invalid, so the
+    /// call names this meaning for a 400 (see <see cref="LinodeErrors.Classify"/>).
+    /// </summary>
+    PasswordRejected = 3,
 }

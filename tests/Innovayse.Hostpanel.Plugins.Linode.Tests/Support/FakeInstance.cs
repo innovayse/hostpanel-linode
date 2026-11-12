@@ -92,7 +92,9 @@ internal sealed class FakeInstance
     public int StaleReads { get; set; }
 
     /// <summary>
-    /// Gets or sets the state from before a change that reads show while <see cref="StaleReads"/> is above zero.
+    /// Gets or sets the state that reads show ahead of the change under way while <see cref="StaleReads"/> is above
+    /// zero: the state from before the call, or the state a platform shows when it updates one member before the status
+    /// moves.
     /// </summary>
     public FakeState? Before { get; set; }
 

@@ -52,7 +52,7 @@ public enum LinodeInstanceStatus
     Deleting = 9,
 
     /// <summary>
-    /// The instance is being moved to another host.
+    /// The instance is being moved to another host, which is also what a plan change does.
     /// </summary>
     Migrating = 10,
 

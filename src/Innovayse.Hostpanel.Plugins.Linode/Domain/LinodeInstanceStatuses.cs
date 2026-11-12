@@ -53,7 +53,8 @@ public static class LinodeInstanceStatuses
     public const string Deleting = "deleting";
 
     /// <summary>
-    /// The word for an instance that is being moved to another host.
+    /// The word for an instance that is being moved to another host. The platform documents a plan change as such a
+    /// move, and the status list has no word of its own for it.
     /// </summary>
     public const string Migrating = "migrating";
 
