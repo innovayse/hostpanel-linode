@@ -6,6 +6,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-12
+
 ### Changed
 
 - A root password reset answers `PasswordRejected` only for an HTTP 400 that names the `root_pass` field. A 400 about
@@ -25,6 +27,16 @@ All notable changes to this plugin are documented here. The format follows
 - The README no longer says the root password limits of 7 to 128 characters are documented for a reset. The API
   documents them for a create and a rebuild only; for a reset they are the plugin's own cautious choice.
 - Removed the settings in `.editorconfig` that referred to analyzers, folders and tools this repository does not have.
+- The plugin is built on `Hostpanel.Sdk` 3.7.0, pinned as `[3.7.0]`.
+- The secret mask of a printed root password and of the bodies that carry it is `SecretMask.Text` of the SDK, and the
+  public `LinodeRootPassword.Mask` is gone.
+- A call is sent, its body read and the address of the answer checked by `PluginHttp` of the SDK. The hand written
+  bounded body reader, the deadline made with a linked token and `LinodeEndpoint.IsApiAddress` are removed. The sender
+  maps every `PluginHttpFault` to the plugin's own `LinodeApiException` in one place, so the failure kinds and messages
+  do not change. The headers and the body of an answer now each have the deadline of 30 seconds, where before one
+  deadline covered both.
+- A test proves with `PluginHttpContract.AssertRedirectIsNotFollowedAsync` that a client that does not follow redirects
+  hands a redirect back as it is.
 
 ## [1.0.0] - 2026-11-12
 

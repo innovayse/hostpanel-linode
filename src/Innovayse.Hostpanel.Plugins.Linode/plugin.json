@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "linode",
   "name": "Linode",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Innovayse",
   "description": "Virtual servers on Linode (Akamai): create, start, shut down, reboot, suspend, unsuspend, delete, rebuild, change the plan, reset the root password, usage, plan and image lists and instance listing.",
   "type": "Provisioning",

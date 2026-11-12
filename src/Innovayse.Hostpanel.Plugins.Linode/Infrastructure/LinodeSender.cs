@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Http;
 using Innovayse.Hostpanel.Plugins.Linode.Domain;
 using Innovayse.Hostpanel.Plugins.Linode.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.Linode.Domain.Exceptions;
@@ -13,7 +15,8 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Infrastructure;
 
 /// <summary>
 /// Sends one call on the client the host's transport provides and reads its answer, within the limits of
-/// <see cref="LinodeLimits"/>. A success is the JSON the caller asked for. An error answer is decided from its HTTP
+/// <see cref="LinodeLimits"/>, which <see cref="PluginHttp"/> keeps: a deadline for the headers and again for the body,
+/// and a size for the body. A success is the JSON the caller asked for. An error answer is decided from its HTTP
 /// status and the shape of its body (<see cref="LinodeErrors.Classify"/>): a clear, final refusal comes back as a
 /// failure, everything else (a rate limit, a server error, any client error that is not a clear refusal, a 400 included
 /// unless the call names its meaning, a redirect, an answer from another address, a body that is not the platform's
@@ -29,14 +32,14 @@ internal sealed class LinodeSender
     private const string JsonMediaType = "application/json";
 
     /// <summary>
-    /// The size of the pieces an answer is read in, in bytes.
-    /// </summary>
-    private const int ChunkBytes = 16 * 1024;
-
-    /// <summary>
     /// The client from the host's transport; the host owns its connection pool.
     /// </summary>
-    private readonly HttpClient _http;
+    private readonly HttpClient _client;
+
+    /// <summary>
+    /// Sends a request under a deadline and reads a body up to a limit.
+    /// </summary>
+    private readonly PluginHttp _http;
 
     /// <summary>
     /// Where the API answers and the token the requests are signed with.
@@ -54,11 +57,6 @@ internal sealed class LinodeSender
     private readonly LinodeLimits _limits;
 
     /// <summary>
-    /// The clock the deadline of a call is measured on, so a test does not wait.
-    /// </summary>
-    private readonly TimeProvider _time;
-
-    /// <summary>
     /// Initializes the sender.
     /// </summary>
     /// <param name="http">The client created by the host's transport for this operation.</param>
@@ -73,11 +71,11 @@ internal sealed class LinodeSender
         LinodeLimits limits,
         TimeProvider time)
     {
-        _http = http;
+        _client = http;
+        _http = new PluginHttp(time);
         _endpoint = endpoint;
         _logger = logger;
         _limits = limits;
-        _time = time;
     }
 
     /// <summary>
@@ -182,26 +180,16 @@ internal sealed class LinodeSender
     }
 
     /// <summary>
-    /// Makes sure an answer came from the API's own address and is not a redirect. The transport the host provides may
+    /// Makes sure an answer is not a redirect and came from the API's own address. The transport the host provides may
     /// follow redirects, so the address the answer finally came from is checked, and a redirect that was not followed
     /// leaves the outcome unknown.
     /// </summary>
     /// <param name="call">The call it answers.</param>
-    /// <param name="message">The request that was sent.</param>
     /// <param name="response">The answer, whose headers have been read.</param>
-    /// <exception cref="LinodeApiException">The answer came from another address, or is a redirect.</exception>
-    private static void RequireApiAnswer(LinodeCall call, HttpRequestMessage message, HttpResponseMessage response)
+    /// <exception cref="LinodeApiException">The answer is a redirect.</exception>
+    /// <exception cref="PluginHttpException">The answer came from another address.</exception>
+    private void RequireApiAnswer(LinodeCall call, HttpResponseMessage response)
     {
-        var answeredFrom = response.RequestMessage?.RequestUri ?? message.RequestUri;
-        if (answeredFrom is null || !LinodeEndpoint.IsApiAddress(answeredFrom))
-        {
-            throw new LinodeApiException(
-                LinodeApiFailureKind.Unexpected,
-                call.Operation,
-                response.StatusCode,
-                "the answer did not come from the platform's address");
-        }
-
         if (response.StatusCode is >= HttpStatusCode.MultipleChoices and < HttpStatusCode.BadRequest)
         {
             throw new LinodeApiException(
@@ -210,21 +198,8 @@ internal sealed class LinodeSender
                 response.StatusCode,
                 "the platform answered with a redirect");
         }
-    }
 
-    /// <summary>
-    /// Builds the exception for an answer that is larger than the limit.
-    /// </summary>
-    /// <param name="call">The call it answers.</param>
-    /// <param name="status">The HTTP status of the answer.</param>
-    /// <returns>The exception.</returns>
-    private static LinodeApiException TooLarge(LinodeCall call, HttpStatusCode status)
-    {
-        return new LinodeApiException(
-            LinodeApiFailureKind.Unexpected,
-            call.Operation,
-            status,
-            "the answer is larger than the plugin reads");
+        PluginHttp.EnsureFinalHost(response, _endpoint.BaseAddress);
     }
 
     /// <summary>
@@ -239,53 +214,106 @@ internal sealed class LinodeSender
     /// </exception>
     private async Task<LinodeResult<LinodeReply>> ExchangeAsync(LinodeCall call, CancellationToken ct)
     {
-        using var deadline = new CancellationTokenSource(_limits.Deadline, _time);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        using var message = BuildMessage(call);
+        HttpResponseMessage response;
         try
         {
-            using var message = BuildMessage(call);
-            using var response = await _http.SendAsync(
-                message,
-                HttpCompletionOption.ResponseHeadersRead,
-                linked.Token);
-            RequireApiAnswer(call, message, response);
-            var text = await ReadBoundedAsync(call, response, linked.Token);
-            if (response.IsSuccessStatusCode)
-            {
-                return LinodeResult<LinodeReply>.Accept(new LinodeReply(response.StatusCode, text));
-            }
+            response = await _http.SendAsync(_client, message, _limits.Deadline, ct);
+        }
+        catch (PluginHttpException exception)
+        {
+            throw Translate(call, null, exception);
+        }
 
-            if (LinodeErrors.Classify(response.StatusCode, ReadErrors(text), call.BadRequest) is { } failure)
+        using (response)
+        {
+            try
             {
-                _logger.LogWarning(
-                    "Linode {Operation} was refused (HTTP {Status}).",
+                RequireApiAnswer(call, response);
+                var text = await _http.ReadBoundedAsync(response, _limits.MaxBodyBytes, _limits.Deadline, ct);
+                return Classify(call, response, text);
+            }
+            catch (PluginHttpException exception)
+            {
+                throw Translate(call, response.StatusCode, exception);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Classifies an answer that came from the API: a success, a clear and final refusal, or an outcome that is
+    /// unknown.
+    /// </summary>
+    /// <param name="call">The call it answers.</param>
+    /// <param name="response">The answer, whose headers have been read.</param>
+    /// <param name="text">The body.</param>
+    /// <returns>The answer of a success, or a clear, final refusal.</returns>
+    /// <exception cref="LinodeApiException">The answer is not a clear refusal.</exception>
+    private LinodeResult<LinodeReply> Classify(LinodeCall call, HttpResponseMessage response, string text)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return LinodeResult<LinodeReply>.Accept(new LinodeReply(response.StatusCode, text));
+        }
+
+        if (LinodeErrors.Classify(response.StatusCode, ReadErrors(text), call.BadRequest) is { } failure)
+        {
+            _logger.LogWarning(
+                "Linode {Operation} was refused (HTTP {Status}).",
+                call.Operation,
+                (int)response.StatusCode);
+            return LinodeResult<LinodeReply>.Fail(failure);
+        }
+
+        throw new LinodeApiException(
+            LinodeErrors.KindOf(response.StatusCode),
+            call.Operation,
+            response.StatusCode,
+            "unexpected answer");
+    }
+
+    /// <summary>
+    /// Turns a fault of the HTTP helper into the plugin's own exception. This is the one place the faults are mapped.
+    /// </summary>
+    /// <param name="call">The call.</param>
+    /// <param name="status">The HTTP status, or <see langword="null"/> when no answer had arrived.</param>
+    /// <param name="exception">The fault; it holds no address, and nothing of it is logged.</param>
+    /// <returns>The exception to throw.</returns>
+    private static LinodeApiException Translate(LinodeCall call, HttpStatusCode? status, PluginHttpException exception)
+    {
+        switch (exception.Fault)
+        {
+            case PluginHttpFault.TooLarge:
+                return Refuse(call, status, "the answer is larger than the plugin reads");
+            case PluginHttpFault.UnexpectedHost:
+                return Refuse(call, status, "the answer did not come from the platform's address");
+            case PluginHttpFault.TimedOut:
+                return new LinodeApiException(
+                    LinodeApiFailureKind.TimedOut,
                     call.Operation,
-                    (int)response.StatusCode);
-                return LinodeResult<LinodeReply>.Fail(failure);
-            }
+                    "the platform did not answer within the deadline");
+            case PluginHttpFault.Transport:
+                return new LinodeApiException(
+                    LinodeApiFailureKind.Unreachable,
+                    call.Operation,
+                    "the platform could not be reached");
+            default:
+                throw new InvalidOperationException("Unknown HTTP fault.");
+        }
+    }
 
-            throw new LinodeApiException(
-                LinodeErrors.KindOf(response.StatusCode),
-                call.Operation,
-                response.StatusCode,
-                "unexpected answer");
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            throw new LinodeApiException(
-                LinodeApiFailureKind.TimedOut,
-                call.Operation,
-                "the platform did not answer within the deadline");
-        }
-        catch (Exception exception) when (exception is HttpRequestException or IOException)
-        {
-            // The message and the inner exceptions of a transport fault name the host and the port: none is kept. An
-            // HTTP level fault of the connection (HttpIOException) is an IOException and lands here too.
-            throw new LinodeApiException(
-                LinodeApiFailureKind.Unreachable,
-                call.Operation,
-                "the platform could not be reached");
-        }
+    /// <summary>
+    /// Builds the exception for a fault that concerns an answer, naming its HTTP status when there is one.
+    /// </summary>
+    /// <param name="call">The call.</param>
+    /// <param name="status">The HTTP status, or <see langword="null"/>.</param>
+    /// <param name="problem">The short problem.</param>
+    /// <returns>The exception.</returns>
+    private static LinodeApiException Refuse(LinodeCall call, HttpStatusCode? status, string problem)
+    {
+        return status is { } code
+            ? new LinodeApiException(LinodeApiFailureKind.Unexpected, call.Operation, code, problem)
+            : new LinodeApiException(LinodeApiFailureKind.Unexpected, call.Operation, problem);
     }
 
     /// <summary>
@@ -309,38 +337,5 @@ internal sealed class LinodeSender
         }
 
         return message;
-    }
-
-    /// <summary>
-    /// Reads the body of an answer, at most <see cref="LinodeLimits.MaxBodyBytes"/> bytes.
-    /// </summary>
-    /// <param name="call">The call it answers.</param>
-    /// <param name="response">The answer, whose headers have been read.</param>
-    /// <param name="ct">Cancellation token; it carries the deadline.</param>
-    /// <returns>The body as text.</returns>
-    /// <exception cref="LinodeApiException">The body is larger than the limit.</exception>
-    private async Task<string> ReadBoundedAsync(LinodeCall call, HttpResponseMessage response, CancellationToken ct)
-    {
-        if (response.Content.Headers.ContentLength > _limits.MaxBodyBytes)
-        {
-            throw TooLarge(call, response.StatusCode);
-        }
-
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[ChunkBytes];
-        var read = await stream.ReadAsync(chunk, ct);
-        while (read > 0)
-        {
-            if (buffer.Length + read > _limits.MaxBodyBytes)
-            {
-                throw TooLarge(call, response.StatusCode);
-            }
-
-            buffer.Write(chunk, 0, read);
-            read = await stream.ReadAsync(chunk, ct);
-        }
-
-        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 }

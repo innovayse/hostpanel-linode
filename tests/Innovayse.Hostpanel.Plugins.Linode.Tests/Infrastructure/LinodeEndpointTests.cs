@@ -111,23 +111,6 @@ public sealed class LinodeEndpointTests
     }
 
     /// <summary>
-    /// Only an HTTPS address of the API's own host and port is an address an answer may come from.
-    /// </summary>
-    /// <param name="address">The address.</param>
-    /// <param name="expected">Whether the address is the API's.</param>
-    [Theory]
-    [InlineData("https://api.linode.com/v4/instances", true)]
-    [InlineData("https://API.LINODE.COM:443/v4/instances", true)]
-    [InlineData("https://api.linode.com:8443/v4/instances", false)]
-    [InlineData("http://api.linode.com/v4/instances", false)]
-    [InlineData("https://other.example.test/v4/instances", false)]
-    [InlineData("https://api.linode.com.example.test/v4/instances", false)]
-    public void IsApiAddress_DecidesByTheSchemeTheHostAndThePort(string address, bool expected)
-    {
-        Assert.Equal(expected, LinodeEndpoint.IsApiAddress(new Uri(address)));
-    }
-
-    /// <summary>
     /// An address is the version segment, the path and the escaped query, and never holds the token.
     /// </summary>
     [Fact]
