@@ -22,6 +22,11 @@ public sealed record LinodeRootPassword(string Value)
     public const int MaxLength = 128;
 
     /// <summary>
+    /// The name of the request field that holds the password, which the platform also names in an error about it.
+    /// </summary>
+    public const string FieldName = "root_pass";
+
+    /// <summary>
     /// The text that stands for a secret in a printed record.
     /// </summary>
     public const string Mask = "***";
@@ -29,8 +34,9 @@ public sealed record LinodeRootPassword(string Value)
     /// <summary>
     /// Gets a value indicating whether the password is within the length limits the plugin applies. Its strength is the
     /// platform's to judge: it is calculated internally, so the plugin cannot repeat it. A create or a rebuild with a
-    /// password the platform finds too weak is answered with HTTP 400, which is thrown; a reset turns the 400 into a
-    /// <c>PasswordRejected</c> refusal (see <see cref="Enums.LinodeFailure.PasswordRejected"/>).
+    /// password the platform finds too weak is answered with HTTP 400, which is thrown; a reset turns the 400 that
+    /// names the password field into a <c>PasswordRejected</c> refusal
+    /// (see <see cref="Enums.LinodeFailure.PasswordRejected"/>).
     /// </summary>
     public bool IsWithinLimits => Value.Length is >= MinLength and <= MaxLength;
 

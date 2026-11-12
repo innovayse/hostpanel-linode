@@ -528,6 +528,69 @@ public sealed class LinodeMaintenanceTests
     }
 
     /// <summary>
+    /// A bad request that is not about the password, such as an instance that is busy, is not taken for a weak
+    /// password: it is thrown so the host retries, and the instance is brought back to the running state first.
+    /// </summary>
+    [Fact]
+    public async Task ResetRootPassword_BadRequestNotAboutThePassword_RestoresTheStateAndThrows()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142");
+        Harness.Cloud.Override = request => request.Path.EndsWith("/password", StringComparison.Ordinal)
+            ? FakeLinode.Error(HttpStatusCode.BadRequest, "Linode busy.")
+            : null;
+
+        var thrown = await Assert.ThrowsAsync<LinodeApiException>(
+            () => Harness.Provider.ResetRootPasswordAsync(Reset(instance), CancellationToken.None));
+
+        Assert.Equal(LinodeApiFailureKind.Unexpected, thrown.Kind);
+        Assert.Equal("running", instance.Status);
+        Assert.DoesNotContain(Mark, instance.Tags);
+    }
+
+    /// <summary>
+    /// A refused password whose restore is refused too answers the failure of the restore, because the refusal is final
+    /// and the host does not retry, so the instance would stay off and marked unnoticed.
+    /// </summary>
+    [Fact]
+    public async Task ResetRootPassword_PasswordRefusedAndRestoreRefused_AnswersTheRestoreFailure()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142");
+        Harness.Cloud.WeakPasswords.Add(WeakPassword);
+        Harness.Cloud.Override = request => request.Path.EndsWith("/boot", StringComparison.Ordinal)
+            ? FakeLinode.Error(HttpStatusCode.Forbidden)
+            : null;
+
+        var result = await Harness.Provider.ResetRootPasswordAsync(
+            Reset(instance, WeakPassword),
+            CancellationToken.None);
+
+        Assert.Equal(PanelRefusalReason.AccessDenied, result.Reason);
+        Assert.Equal("offline", instance.Status);
+        Assert.Contains(Mark, instance.Tags);
+        Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
+    }
+
+    /// <summary>
+    /// A refused password whose restore throws is thrown once, with the restore tried once and not a second time.
+    /// </summary>
+    [Fact]
+    public async Task ResetRootPassword_PasswordRefusedAndRestoreThrows_ThrowsAfterOneRestore()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142");
+        Harness.Cloud.WeakPasswords.Add(WeakPassword);
+        Harness.Cloud.Override = request => request.Path.EndsWith("/boot", StringComparison.Ordinal)
+            ? FakeLinode.Error(HttpStatusCode.TooManyRequests)
+            : null;
+
+        var thrown = await Assert.ThrowsAsync<LinodeApiException>(
+            () => Harness.Provider.ResetRootPasswordAsync(Reset(instance, WeakPassword), CancellationToken.None));
+
+        Assert.Equal(LinodeApiFailureKind.RateLimited, thrown.Kind);
+        Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
+        Assert.Contains(Mark, instance.Tags);
+    }
+
+    /// <summary>
     /// A refused password on an instance that was off leaves it off and unmarked, and starts nothing.
     /// </summary>
     [Fact]

@@ -152,8 +152,8 @@ public interface ILinodeApi
     /// <param name="password">The password to set.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
-    /// Success, or the refusal; <c>PasswordRejected</c> when the platform answers HTTP 400, because the password is the
-    /// only data this call carries that it could find invalid.
+    /// Success, or the refusal; <c>PasswordRejected</c> when the platform answers HTTP 400 about the password field.
+    /// A 400 that names no field, or another one, such as a busy instance, is thrown.
     /// </returns>
     Task<LinodeResult> ResetRootPasswordAsync(long id, LinodeRootPassword password, CancellationToken ct);
 }
