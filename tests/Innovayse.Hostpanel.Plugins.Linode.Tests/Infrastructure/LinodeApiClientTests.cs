@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Hostpanel.Sdk.Plugins.Http;
 using Innovayse.Hostpanel.Plugins.Linode.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.Linode.Domain;
 using Innovayse.Hostpanel.Plugins.Linode.Domain.Enums;
@@ -863,5 +864,17 @@ public sealed class LinodeApiClientTests
         Assert.Equal(LinodeFailure.NotFound, result.Failure);
         var warning = Assert.Single(Log.Entries);
         Assert.Equal("Linode get instance was refused (HTTP 404).", warning.Text);
+    }
+
+    /// <summary>
+    /// The plugin reads a 3xx answer as it is and never follows it, so it relies on a client that does not follow
+    /// redirects; the SDK contract proves that the kind of client a host hands out returns the redirect untouched.
+    /// </summary>
+    /// <returns>A task that finishes when the check has run.</returns>
+    [Fact]
+    public async Task Transport_Client_DoesNotFollowARedirect()
+    {
+        await PluginHttpContract.AssertRedirectIsNotFollowedAsync(
+            () => new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }));
     }
 }

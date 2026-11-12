@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json.Serialization;
-using Innovayse.Hostpanel.Plugins.Linode.Domain;
+using Hostpanel.Sdk.Plugins.Diagnostics;
 
 namespace Innovayse.Hostpanel.Plugins.Linode.Infrastructure.Dtos;
 
@@ -37,7 +37,7 @@ internal sealed record LinodeCreateInstanceWire(
     /// <returns>Always <see langword="true"/>: members are written.</returns>
     private bool PrintMembers(StringBuilder builder)
     {
-        builder.Append("Label = ").Append(Label).Append(", RootPass = ").Append(LinodeRootPassword.Mask);
+        builder.Append("Label = ").Append(Label).Append(", RootPass = ").Append(SecretMask.Text);
         return true;
     }
 }

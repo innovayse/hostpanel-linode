@@ -75,18 +75,6 @@ public sealed class LinodeEndpoint
     }
 
     /// <summary>
-    /// Tells whether an address is on the API's host and port, which is what a call may be answered from.
-    /// </summary>
-    /// <param name="address">The address a request was finally sent to.</param>
-    /// <returns><see langword="true"/> for an HTTPS address of the API's host and port.</returns>
-    public static bool IsApiAddress(Uri address)
-    {
-        return address.Scheme == Uri.UriSchemeHttps
-            && address.Port == ApiAddress.Port
-            && string.Equals(address.Host, ApiAddress.Host, StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>
     /// Builds the address of a call.
     /// </summary>
     /// <param name="path">The path below the version segment, such as <c>instances/42</c>.</param>

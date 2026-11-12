@@ -1,4 +1,5 @@
 using System.Text;
+using Hostpanel.Sdk.Plugins.Diagnostics;
 
 namespace Innovayse.Hostpanel.Plugins.Linode.Domain;
 
@@ -27,11 +28,6 @@ public sealed record LinodeRootPassword(string Value)
     public const string FieldName = "root_pass";
 
     /// <summary>
-    /// The text that stands for a secret in a printed record.
-    /// </summary>
-    public const string Mask = "***";
-
-    /// <summary>
     /// Gets a value indicating whether the password is within the length limits the plugin applies. Its strength is the
     /// platform's to judge: it is calculated internally, so the plugin cannot repeat it. A create or a rebuild with a
     /// password the platform finds too weak is answered with HTTP 400, which is thrown; a reset turns the 400 that
@@ -47,7 +43,7 @@ public sealed record LinodeRootPassword(string Value)
     /// <returns>Always <see langword="true"/>: members are written.</returns>
     private bool PrintMembers(StringBuilder builder)
     {
-        builder.Append("Value = ").Append(Mask);
+        builder.Append("Value = ").Append(SecretMask.Text);
         return true;
     }
 }
