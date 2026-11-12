@@ -254,6 +254,24 @@ internal sealed class FakeLinode : HttpMessageHandler
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
+        var answer = await RespondAsync(request, cancellationToken);
+
+        // The real handler sets it to the request the answer finally came from, after any redirect; a test that
+        // simulates a redirect sets its own.
+        answer.RequestMessage ??= request;
+        return answer;
+    }
+
+    /// <summary>
+    /// Answers a request.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The answer.</returns>
+    private async Task<HttpResponseMessage> RespondAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         var uri = request.RequestUri ?? throw new InvalidOperationException("The request has no address.");
         var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
