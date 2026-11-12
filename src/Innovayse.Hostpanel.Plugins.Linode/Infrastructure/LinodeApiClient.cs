@@ -298,7 +298,7 @@ internal sealed class LinodeApiClient : ILinodeApi
             LinodeOperations.ResetPassword,
             LinodePaths.InstanceAction(id, LinodePaths.Password),
             new LinodeRootPasswordWire(password.Value),
-            LinodeFailure.PasswordRejected);
+            new LinodeBadRequestMeaning(LinodeFailure.PasswordRejected, LinodeRootPassword.FieldName));
         return _sender.SendAsync(call, ct);
     }
 

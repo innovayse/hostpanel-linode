@@ -115,13 +115,14 @@ internal sealed class LinodeSender
     }
 
     /// <summary>
-    /// Reads the reasons of the errors a body lists.
+    /// Reads the errors a body lists.
     /// </summary>
     /// <param name="text">The body, which may be anything: a proxy can answer in its own words.</param>
     /// <returns>
-    /// The reason of every error, or <see langword="null"/> when the body is not the platform's error shape.
+    /// Every error with its reason and field, or <see langword="null"/> when the body is not the platform's error
+    /// shape.
     /// </returns>
-    private static List<string>? ReadErrorReasons(string text)
+    private static List<LinodeErrorEntry>? ReadErrors(string text)
     {
         try
         {
@@ -131,7 +132,7 @@ internal sealed class LinodeSender
                 return null;
             }
 
-            var reasons = new List<string>();
+            var entries = new List<LinodeErrorEntry>();
             foreach (var error in errors)
             {
                 if (string.IsNullOrEmpty(error?.Reason))
@@ -139,10 +140,10 @@ internal sealed class LinodeSender
                     return null;
                 }
 
-                reasons.Add(error.Reason);
+                entries.Add(new LinodeErrorEntry(error.Reason, error.Field));
             }
 
-            return reasons;
+            return entries;
         }
         catch (JsonException)
         {
@@ -254,7 +255,7 @@ internal sealed class LinodeSender
                 return LinodeResult<LinodeReply>.Accept(new LinodeReply(response.StatusCode, text));
             }
 
-            if (LinodeErrors.Classify(response.StatusCode, ReadErrorReasons(text), call.BadRequest) is { } failure)
+            if (LinodeErrors.Classify(response.StatusCode, ReadErrors(text), call.BadRequest) is { } failure)
             {
                 _logger.LogWarning(
                     "Linode {Operation} was refused (HTTP {Status}).",

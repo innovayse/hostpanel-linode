@@ -787,14 +787,17 @@ public sealed class LinodeApiClientTests
     }
 
     /// <summary>
-    /// A bad request to the call that resets a root password is a refused password, whatever the reason says, because
-    /// the password is the only data that call carries; it is logged as a warning with the call and the status.
+    /// A bad request to the call that resets a root password that names the password field is a refused password,
+    /// whatever the reason says; it is logged as a warning with the call and the status.
     /// </summary>
     [Fact]
-    public async Task ResetRootPassword_BadRequest_IsAPasswordRejectedFailureWhateverTheReasonSays()
+    public async Task ResetRootPassword_BadRequestNamingThePasswordField_IsPasswordRejectedWhateverTheReasonSays()
     {
         var instance = Cloud.AddInstance("web-0142", "offline");
-        Cloud.Override = _ => FakeLinode.Error(HttpStatusCode.BadRequest, "label web-0142 is already used");
+        Cloud.Override = _ => FakeLinode.Error(
+            HttpStatusCode.BadRequest,
+            "label web-0142 is already used",
+            LinodeRootPassword.FieldName);
 
         var result = await Client().ResetRootPasswordAsync(
             instance.Id,
@@ -804,6 +807,29 @@ public sealed class LinodeApiClientTests
         Assert.Equal(LinodeFailure.PasswordRejected, result.Failure);
         var warning = Assert.Single(Log.Entries);
         Assert.Equal("Linode reset root password was refused (HTTP 400).", warning.Text);
+    }
+
+    /// <summary>
+    /// A bad request to the call that resets a root password that names no field, or another one, such as one about
+    /// the state of the instance, is not a refused password but is thrown, so the host retries.
+    /// </summary>
+    /// <param name="field">The field the error names, or <see langword="null"/> for none.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("type")]
+    public async Task ResetRootPassword_BadRequestNotNamingThePasswordField_IsThrown(string? field)
+    {
+        var instance = Cloud.AddInstance("web-0142", "offline");
+        Cloud.Override = _ => FakeLinode.Error(HttpStatusCode.BadRequest, "Linode busy.", field);
+
+        var thrown = await Assert.ThrowsAsync<LinodeApiException>(
+            () => Client().ResetRootPasswordAsync(
+                instance.Id,
+                new LinodeRootPassword("Sample-pass-9154"),
+                CancellationToken.None));
+
+        Assert.Equal(LinodeApiFailureKind.Unexpected, thrown.Kind);
+        Assert.Equal("Linode reset root password failed with HTTP 400: unexpected answer.", thrown.Message);
     }
 
     /// <summary>

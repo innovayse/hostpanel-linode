@@ -229,7 +229,10 @@ internal sealed class LinodeMaintenanceOperations
     /// <param name="instance">The instance as it was read.</param>
     /// <param name="password">The password to set.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The failure of the first step that was refused, or <see langword="null"/> when all is done.</returns>
+    /// <returns>
+    /// The failure of the first step that was refused, a failure of the restore taking the place of a refusal of the
+    /// reset, or <see langword="null"/> when all is done.
+    /// </returns>
     /// <exception cref="LinodeApiException">
     /// A step answered something that leaves the outcome unknown, or the instance is changing state.
     /// </exception>
@@ -239,6 +242,7 @@ internal sealed class LinodeMaintenanceOperations
         LinodeRootPassword password,
         CancellationToken ct)
     {
+        LinodeFailure? refusal;
         try
         {
             if (instance.IsRunning && await PowerOffAsync(api, instance, ct) is { } notOff)
@@ -246,12 +250,7 @@ internal sealed class LinodeMaintenanceOperations
                 return notOff;
             }
 
-            var reset = await api.ResetRootPasswordAsync(instance.Id, password, ct);
-            if (reset.Failure is { } notReset)
-            {
-                _ = await LinodeRunningMark.RestoreAsync(api, instance.Id, ct);
-                return notReset;
-            }
+            refusal = (await api.ResetRootPasswordAsync(instance.Id, password, ct)).Failure;
         }
         catch (LinodeApiException)
         {
@@ -259,7 +258,10 @@ internal sealed class LinodeMaintenanceOperations
             throw;
         }
 
-        return await LinodeRunningMark.RestoreAsync(api, instance.Id, ct);
+        // The restore is outside the try, so one that throws is not tried a second time. Its failure comes before a
+        // refusal of the reset: the refusal is final and the host does not retry, so a failed boot would otherwise
+        // leave the instance off and marked for good.
+        return await LinodeRunningMark.RestoreAsync(api, instance.Id, ct) ?? refusal;
     }
 
     /// <summary>

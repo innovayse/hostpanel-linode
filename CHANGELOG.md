@@ -8,6 +8,11 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Changed
 
+- A root password reset answers `PasswordRejected` only for an HTTP 400 that names the `root_pass` field. A 400 about
+  something else, such as an instance that is busy or has to be offline, is thrown, so the host retries.
+- When the platform refuses the password and the instance cannot be brought back to the running state, the failure of
+  that restore is answered instead of the refusal, because the refusal is final and the host does not retry. A restore
+  that throws is no longer tried a second time.
 - A root password reset with a password the platform's strength check refuses (HTTP 400) is now answered as
   `PasswordRejected`, a final answer, after the instance has been booted again. Before, the 400 was thrown, the host
   retried, and every retry shut the instance down and booted it again. The documentation names no call that checks a

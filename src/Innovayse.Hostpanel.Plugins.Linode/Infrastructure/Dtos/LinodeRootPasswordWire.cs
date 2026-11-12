@@ -8,7 +8,8 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Infrastructure.Dtos;
 /// The body of a call that sets the root password of an instance. The password is a secret and prints masked.
 /// </summary>
 /// <param name="RootPass">The password to set. Secret.</param>
-internal sealed record LinodeRootPasswordWire([property: JsonPropertyName("root_pass")] string RootPass)
+internal sealed record LinodeRootPasswordWire(
+    [property: JsonPropertyName(LinodeRootPassword.FieldName)] string RootPass)
 {
     /// <summary>
     /// Prints the record without its secret member, so the generated <c>ToString</c> never reveals it.

@@ -135,8 +135,11 @@ internal sealed class FakeLinode : HttpMessageHandler
     /// The reason; <see langword="null"/> for the platform's own reason of the status. A test puts caller text in it
     /// to prove the plugin never reads it.
     /// </param>
+    /// <param name="field">
+    /// The request field the error is about, or <see langword="null"/> for an error without one.
+    /// </param>
     /// <returns>The answer.</returns>
-    public static HttpResponseMessage Error(HttpStatusCode status, string? reason = null)
+    public static HttpResponseMessage Error(HttpStatusCode status, string? reason = null, string? field = null)
     {
         var text = reason ?? status switch
         {
@@ -149,8 +152,27 @@ internal sealed class FakeLinode : HttpMessageHandler
             status,
             new Dictionary<string, object?>
             {
-                ["errors"] = new[] { new Dictionary<string, object?> { ["reason"] = text } },
+                ["errors"] = new[] { Entry(text, field) },
             });
+    }
+
+    /// <summary>
+    /// Builds one entry of the error list.
+    /// </summary>
+    /// <param name="reason">The reason.</param>
+    /// <param name="field">
+    /// The field, or <see langword="null"/> to leave it out as the platform does for a general error.
+    /// </param>
+    /// <returns>The entry.</returns>
+    private static Dictionary<string, object?> Entry(string reason, string? field)
+    {
+        var entry = new Dictionary<string, object?> { ["reason"] = reason };
+        if (field is not null)
+        {
+            entry["field"] = field;
+        }
+
+        return entry;
     }
 
     /// <summary>
@@ -559,7 +581,7 @@ internal sealed class FakeLinode : HttpMessageHandler
         var password = body.RootElement.GetProperty("root_pass").GetString();
         if (password is not null && WeakPasswords.Contains(password))
         {
-            return Error(HttpStatusCode.BadRequest, "Password does not meet strength requirement");
+            return Error(HttpStatusCode.BadRequest, "Password does not meet strength requirement", "root_pass");
         }
 
         instance.RootPassword = password;

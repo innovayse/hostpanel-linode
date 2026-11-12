@@ -12,12 +12,20 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Tests.Domain;
 public sealed class LinodeErrorsTests
 {
     /// <summary>
+    /// The meaning a call to set the root password gives to a bad request.
+    /// </summary>
+    private static readonly LinodeBadRequestMeaning PasswordRefusal =
+        new(LinodeFailure.PasswordRejected, LinodeRootPassword.FieldName);
+
+    /// <summary>
     /// The platform's own not found is a failure of its kind.
     /// </summary>
     [Fact]
     public void Classify_NotFoundWithItsOwnReason_IsNotFound()
     {
-        Assert.Equal(LinodeFailure.NotFound, LinodeErrors.Classify(HttpStatusCode.NotFound, ["Not found"]));
+        Assert.Equal(
+            LinodeFailure.NotFound,
+            LinodeErrors.Classify(HttpStatusCode.NotFound, [new LinodeErrorEntry("Not found")]));
     }
 
     /// <summary>
@@ -30,8 +38,10 @@ public sealed class LinodeErrorsTests
     [InlineData("")]
     public void Classify_NotFoundWithAnotherReason_IsNull(string reason)
     {
-        Assert.Null(LinodeErrors.Classify(HttpStatusCode.NotFound, [reason]));
-        Assert.Null(LinodeErrors.Classify(HttpStatusCode.NotFound, ["Not found", "Not found"]));
+        Assert.Null(LinodeErrors.Classify(HttpStatusCode.NotFound, [new LinodeErrorEntry(reason)]));
+        Assert.Null(LinodeErrors.Classify(
+            HttpStatusCode.NotFound,
+            [new LinodeErrorEntry("Not found"), new LinodeErrorEntry("Not found")]));
         Assert.Null(LinodeErrors.Classify(HttpStatusCode.NotFound, []));
         Assert.Null(LinodeErrors.Classify(HttpStatusCode.NotFound, null));
     }
@@ -45,7 +55,7 @@ public sealed class LinodeErrorsTests
     [InlineData(HttpStatusCode.Forbidden)]
     public void Classify_UnauthorizedOrForbidden_IsAccessDeniedOnlyForTheErrorShape(HttpStatusCode status)
     {
-        Assert.Equal(LinodeFailure.AccessDenied, LinodeErrors.Classify(status, ["any reason"]));
+        Assert.Equal(LinodeFailure.AccessDenied, LinodeErrors.Classify(status, [new LinodeErrorEntry("any reason")]));
         Assert.Null(LinodeErrors.Classify(status, null));
     }
 
@@ -59,21 +69,46 @@ public sealed class LinodeErrorsTests
     [InlineData(HttpStatusCode.InternalServerError)]
     public void Classify_OtherStatus_IsNull(HttpStatusCode status)
     {
-        Assert.Null(LinodeErrors.Classify(status, ["Not found"]));
+        Assert.Null(LinodeErrors.Classify(status, [new LinodeErrorEntry("Not found")]));
     }
 
     /// <summary>
-    /// A bad request is a failure only when the call names what it means, whatever the reason says, and only for the
-    /// platform's error shape.
+    /// A bad request is a failure only when the call names what it means and an error of the answer names the field of
+    /// that meaning, whatever the reason says, and only for the platform's error shape.
     /// </summary>
     [Fact]
-    public void Classify_BadRequestOnACallThatNamesItsMeaning_IsThatFailureForTheErrorShapeOnly()
+    public void Classify_BadRequestNamingTheFieldOfTheMeaning_IsThatFailureForTheErrorShapeOnly()
     {
+        var named = new LinodeErrorEntry("any reason", LinodeRootPassword.FieldName);
+
         Assert.Equal(
             LinodeFailure.PasswordRejected,
-            LinodeErrors.Classify(HttpStatusCode.BadRequest, ["any reason"], LinodeFailure.PasswordRejected));
-        Assert.Null(LinodeErrors.Classify(HttpStatusCode.BadRequest, null, LinodeFailure.PasswordRejected));
-        Assert.Null(LinodeErrors.Classify(HttpStatusCode.BadRequest, [], LinodeFailure.PasswordRejected));
+            LinodeErrors.Classify(HttpStatusCode.BadRequest, [named], PasswordRefusal));
+        Assert.Equal(
+            LinodeFailure.PasswordRejected,
+            LinodeErrors.Classify(HttpStatusCode.BadRequest, [new LinodeErrorEntry("other"), named], PasswordRefusal));
+        Assert.Null(LinodeErrors.Classify(HttpStatusCode.BadRequest, null, PasswordRefusal));
+        Assert.Null(LinodeErrors.Classify(HttpStatusCode.BadRequest, [], PasswordRefusal));
+    }
+
+    /// <summary>
+    /// A bad request that names no field, or another one, is not taken for the meaning the call gives it, and neither
+    /// is a bad request on a call that names no meaning.
+    /// </summary>
+    [Fact]
+    public void Classify_BadRequestNamingAnotherFieldOrNone_IsNull()
+    {
+        Assert.Null(LinodeErrors.Classify(
+            HttpStatusCode.BadRequest,
+            [new LinodeErrorEntry("Linode busy")],
+            PasswordRefusal));
+        Assert.Null(LinodeErrors.Classify(
+            HttpStatusCode.BadRequest,
+            [new LinodeErrorEntry("Linode must be offline", "type")],
+            PasswordRefusal));
+        Assert.Null(LinodeErrors.Classify(
+            HttpStatusCode.BadRequest,
+            [new LinodeErrorEntry("any reason", LinodeRootPassword.FieldName)]));
     }
 
     /// <summary>
@@ -86,7 +121,10 @@ public sealed class LinodeErrorsTests
     [InlineData(HttpStatusCode.InternalServerError)]
     public void Classify_OtherStatusOnACallThatNamesAMeaningForBadRequest_IsNull(HttpStatusCode status)
     {
-        Assert.Null(LinodeErrors.Classify(status, ["any reason"], LinodeFailure.PasswordRejected));
+        Assert.Null(LinodeErrors.Classify(
+            status,
+            [new LinodeErrorEntry("any reason", LinodeRootPassword.FieldName)],
+            PasswordRefusal));
     }
 
     /// <summary>
