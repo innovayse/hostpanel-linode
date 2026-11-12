@@ -27,8 +27,8 @@ id (for example `g6-nanode-1`), an image is a Linode image id (for example `lino
 | Suspend, unsuspend | `PUT /linode/instances/{id}` tags, `shutdown` | Suspend writes the tag `hostpanel-suspended` first, then shuts the instance down. Start, reboot, plan change, rebuild and password reset are refused with `AccessDenied` while the tag is set. Unsuspend removes the tag and does not boot the instance. All other tags are kept. |
 | Terminate | `DELETE /linode/instances/{id}` | Really deletes the instance and waits until the platform no longer holds it. Only the platform's own 404 answer, whose body is its `Not found` error, counts as already gone (`AlreadyApplied`). |
 | Rebuild | `POST /linode/instances/{id}/rebuild` | Installs the image and sets the root password the host sent (`root_pass`), erases the disks, and boots. Answers no generated password. The wait takes the instance as up only after it has been seen to change, because the platform may go on showing the old state for a moment. |
-| Change plan | `POST /linode/instances/{id}/resize` | The plan is looked up in the region of the instance. A plan with a smaller disk than the instance has is refused (`Other`). A running instance is marked first (see below). Waits until the platform shows the instance settled on the plan. |
-| Reset root password | `GET /linode/instances/{id}/disks`, `POST .../shutdown`, `POST .../disks/{disk}/password`, `POST .../boot` | The platform sets the password of one disk and only while the instance is off. The instance needs exactly one disk with an ext3 or ext4 file system, otherwise the call is refused (`Other`). A running instance is marked, shut down, given the password and booted again. A password outside 6 to 128 characters is `PasswordRejected`. |
+| Change plan | `POST /linode/instances/{id}/resize` | The plan is looked up in the region of the instance. A plan with a smaller disk than the instance has is refused (`Other`). A running instance is marked first (see below). The call is the documented cold migration: the platform powers the instance off, moves it and powers it on again. The plugin sends no boot of its own; it waits until the platform shows the instance on the plan and, for a marked instance, running. A platform that leaves a marked instance off is thrown as unsettled after the wait, and the retry boots it. |
+| Reset root password | `POST .../shutdown`, `POST /linode/instances/{id}/password`, `POST .../boot` | The platform documents the call as needing a powered off instance. The password is checked first: one outside 7 to 128 characters is `PasswordRejected` and nothing is changed. A running instance is then marked, shut down, given the password (`root_pass`) and booted again. If a step is thrown after the shutdown, the plugin tries to boot the instance and remove the mark, and throws the original failure; a failed try leaves the mark, and the retry restores the instance. |
 | Console | none | The API has no call for it (Lish works over SSH). A known instance answers `NotSupported`. |
 | Usage | `GET /linode/instances/{id}` | Power state, the memory and disk of the plan and the monthly traffic the plan allows, in bytes. No processor or in use figures. |
 | Plans, images | `GET /linode/types`, `GET /regions/{region}/availability`, `GET /images` | Every page is read. A plan the stock list of the region does not name as in stock is left out, and images that are private, deprecated or not yet available are left out. |
@@ -58,7 +58,7 @@ The token and root passwords never appear in a log line, an exception message or
 
 The host server record supplies the **host name** `api.linode.com` (no other host is accepted), SSL on, the port empty
 or 443 (no other port is accepted), and the **API token**: a Linode personal access token. One server record is one
-account. The token needs read and write access to Linodes, Images and Account (for the stock of a region).
+account. The token needs the scopes `linodes:read_write` and `images:read_only`; it needs no Account scope.
 
 ## Settings
 
@@ -83,8 +83,14 @@ account. The token needs read and write access to Linodes, Images and Account (f
 - A create retry that finds its earlier instance still being created throws until the platform has finished.
 - A listing that runs while instances are created or deleted follows page numbers, so an entry can be seen twice or
   missed when the list shifts under it.
-- Labels are accepted in lower case only (3 to 64 characters of letters, digits, hyphens, underscores and periods, none
-  of the last three side by side or at an end), so a label read back is the label that was sent.
+- Labels are accepted in lower case only: 3 to 64 characters that start with a letter and hold letters, digits,
+  hyphens, underscores and periods. Linode's own pattern also allows an end with a separator and a hyphen next to a
+  period; the plugin asks for a letter or a digit at the end and for no two separators side by side, so a label read
+  back is the label that was sent.
+- **Status words.** `stopped` is the platform's maintenance mode and is read as powered off, like `offline`. An
+  instance in `billing_suspension` is shown as suspended and is never settled, so an operation that needs a settled
+  instance throws until the account has put it right.
+- **Root passwords** are 7 to 128 characters for a create, a rebuild and a reset, as the API documents.
 
 ## Assumptions to verify against a real account
 
@@ -93,34 +99,36 @@ not against the real API. These points have not been checked and have to be befo
 
 - Error answers are `{"errors": [{"reason": "..."}]}`; an unknown resource is `404` with the single reason `Not found`;
   a bad or revoked token is `401` and a token without the scope is `403`, both with that shape.
-- `GET /linode/instances`, `/linode/types`, `/images` and `/linode/instances/{id}/disks` answer
+- `GET /linode/instances`, `/linode/types` and `/images` answer
   `{"data": [], "page": 1, "pages": 1, "results": 0}` and take `page` and `page_size` (100 is allowed). The header
   `X-Filter: {"label": "..."}` narrows the instance list; the plugin does not rely on it being exact and keeps exact labels
   only.
-- `GET /regions/{region}/availability` answers a plain JSON array of `{"region", "plan", "available"}`, lists every plan
-  the region sells (a plan it does not list is not offered), and answers `404` with the `Not found` error for an unknown
-  region.
+- **Release gate:** `GET /regions/{region}/availability` answers a plain JSON array of
+  `{"region", "plan", "available"}`, lists every plan the region sells (a plan it does not list is not offered), and
+  answers `404` with the `Not found` error for an unknown region. The documentation does not say that the list holds
+  every plan, so this has to be seen on a real account before the first release: a list that leaves plans out would
+  hide plans that can be ordered.
 - `POST /linode/instances` accepts `region`, `type`, `label`, `image`, `root_pass`, `authorized_keys`, `tags`,
   `backups_enabled` and `booted`, and answers `200` with the instance, which goes from `provisioning` through `booting` to
   `running`. A weak password is answered with an error that is thrown, not turned into a refusal.
 - `POST .../boot`, `.../shutdown`, `.../reboot`, `.../resize` and `.../rebuild` take no or the documented body and answer
   `200`; a boot without a body is accepted. The instance shows `booting`, `shutting_down` or `rebuilding` on the way, and
   an instance that is off shows `offline` (the word `stopped` is read as off too).
-- `POST .../resize` with `allow_auto_disk_resize` grows the disks, powers the instance off, moves it, and boots it again if
-  it ran before; whether it boots it again is not assumed, the plugin boots it when it finds it off. The plan shown on
-  the instance changes by the end of the move at the latest.
+- `POST .../resize` with `allow_auto_disk_resize` grows the disks, powers the instance off, moves it (a cold
+  migration) and powers it on again if it ran before. The plan shown on the instance changes by the end of the move at
+  the latest. When the platform does not power the instance on, the wait ends as unsettled and the retry boots it.
 - `POST .../rebuild` sets `root_pass` and erases the disks, and after it the platform shows the instance as changing (not
   `running`) for at least one poll of three seconds before it is `running` again.
 - `PUT /linode/instances/{id}` with `tags` replaces all tags and keeps other members. A tag of 3 to 50 characters of lower
   case letters, digits and hyphens is accepted.
-- `POST .../disks/{disk}/password` takes `{"password": "..."}` and works on a powered off instance; the disk that holds
-  the system is the only one with an ext3 or ext4 file system. The platform needs no waiting after it before a boot.
+- `POST /linode/instances/{id}/password` takes `{"root_pass": "..."}` and works on a powered off instance. The platform
+  needs no waiting after it before a boot.
 - An instance lists its IPv4 addresses (public and private) in `ipv4` and its IPv6 address with a prefix length in `ipv6`;
   its `specs` give `disk` and `memory` in megabytes and `transfer` in gigabytes.
 - Public images have `is_public` true, `deprecated` false and `status` `available`; their ids are the ones accepted as
   `image`.
 - The API has no console session call.
-- Instance names: the plugin accepts lower case labels only.
+- Instance names: the plugin accepts lower case labels that start with a letter only.
 
 ## Development
 

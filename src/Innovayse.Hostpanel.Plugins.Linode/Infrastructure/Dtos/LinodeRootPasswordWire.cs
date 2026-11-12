@@ -5,10 +5,10 @@ using Innovayse.Hostpanel.Plugins.Linode.Domain;
 namespace Innovayse.Hostpanel.Plugins.Linode.Infrastructure.Dtos;
 
 /// <summary>
-/// The body of a call that sets the password of a disk. The password is a secret and prints masked.
+/// The body of a call that sets the root password of an instance. The password is a secret and prints masked.
 /// </summary>
-/// <param name="Password">The password to set. Secret.</param>
-internal sealed record LinodeDiskPasswordWire([property: JsonPropertyName("password")] string Password)
+/// <param name="RootPass">The password to set. Secret.</param>
+internal sealed record LinodeRootPasswordWire([property: JsonPropertyName("root_pass")] string RootPass)
 {
     /// <summary>
     /// Prints the record without its secret member, so the generated <c>ToString</c> never reveals it.
@@ -17,7 +17,7 @@ internal sealed record LinodeDiskPasswordWire([property: JsonPropertyName("passw
     /// <returns>Always <see langword="true"/>: members are written.</returns>
     private bool PrintMembers(StringBuilder builder)
     {
-        builder.Append("Password = ").Append(LinodeRootPassword.Mask);
+        builder.Append("RootPass = ").Append(LinodeRootPassword.Mask);
         return true;
     }
 }

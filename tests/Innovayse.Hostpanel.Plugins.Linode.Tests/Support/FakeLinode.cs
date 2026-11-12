@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace Innovayse.Hostpanel.Plugins.Linode.Tests.Support;
 
 /// <summary>
-/// A small Linode API written from its documentation: instances, plans, images, disks and the stock of a region, kept
+/// A small Linode API written from its documentation: instances, plans, images and the stock of a region, kept
 /// in memory, with the token check and the error shape the plugin depends on. It records every request. A test can
 /// force any answer or fault through <see cref="Override"/>, or make the platform never answer with
 /// <see cref="Stalled"/>. A change takes effect at once and is shown to the first <see cref="ActionPolls"/> reads of
@@ -398,9 +398,6 @@ internal sealed class FakeLinode : HttpMessageHandler
             ("GET", ["linode", "instances", var id]) => WithInstance(id, ReadInstance),
             ("PUT", ["linode", "instances", var id]) => WithInstance(id, instance => SetTags(instance, request)),
             ("DELETE", ["linode", "instances", var id]) => WithInstance(id, Delete),
-            ("GET", ["linode", "instances", var id, "disks"]) => WithInstance(id, instance => Disks(instance, request)),
-            ("POST", ["linode", "instances", var id, "disks", var disk, "password"]) =>
-                WithInstance(id, instance => ResetPassword(instance, disk, request)),
             ("POST", ["linode", "instances", var id, var action]) =>
                 WithInstance(id, instance => RunAction(instance, action, request)),
             ("GET", ["linode", "types"]) => Page(Plans.Select(PlanJson).ToList(), request.Query),
@@ -533,38 +530,20 @@ internal sealed class FakeLinode : HttpMessageHandler
     }
 
     /// <summary>
-    /// Lists the disks of an instance: one that holds the system and one swap disk.
+    /// Sets the root password of an instance, which the platform allows only while the instance is off.
     /// </summary>
     /// <param name="instance">The instance.</param>
     /// <param name="request">The request.</param>
     /// <returns>The answer.</returns>
-    private HttpResponseMessage Disks(FakeInstance instance, RecordedRequest request)
+    private HttpResponseMessage ResetPassword(FakeInstance instance, RecordedRequest request)
     {
-        var disks = new List<Dictionary<string, object?>>
-        {
-            new() { ["id"] = instance.Id * 10 + 1, ["filesystem"] = "ext4" },
-            new() { ["id"] = instance.Id * 10 + 2, ["filesystem"] = "swap" },
-        };
-        return Page(disks, request.Query);
-    }
-
-    /// <summary>
-    /// Sets the root password of a disk, which the platform allows only while the instance is off.
-    /// </summary>
-    /// <param name="instance">The instance.</param>
-    /// <param name="disk">The id of the disk as text.</param>
-    /// <param name="request">The request.</param>
-    /// <returns>The answer.</returns>
-    private HttpResponseMessage ResetPassword(FakeInstance instance, string disk, RecordedRequest request)
-    {
-        if (disk != (instance.Id * 10 + 1).ToString(CultureInfo.InvariantCulture)
-            || instance.Status is not ("offline" or "stopped"))
+        if (instance.Status is not ("offline" or "stopped"))
         {
             return Error(HttpStatusCode.BadRequest);
         }
 
         using var body = JsonDocument.Parse(request.Body);
-        instance.RootPassword = body.RootElement.GetProperty("password").GetString();
+        instance.RootPassword = body.RootElement.GetProperty("root_pass").GetString();
         return Json(HttpStatusCode.OK, new Dictionary<string, object?>());
     }
 
@@ -588,6 +567,8 @@ internal sealed class FakeLinode : HttpMessageHandler
                 return empty;
             case "reboot":
                 return empty;
+            case "password":
+                return ResetPassword(instance, request);
             case "resize":
                 return Resize(instance, request, empty);
             case "rebuild":

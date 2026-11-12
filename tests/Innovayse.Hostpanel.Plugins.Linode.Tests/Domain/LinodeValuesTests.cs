@@ -61,6 +61,17 @@ public sealed class LinodeValuesTests
     }
 
     /// <summary>
+    /// The platform wants at least seven characters, so six are too few.
+    /// </summary>
+    [Fact]
+    public void RootPassword_IsWithinLimits_NeedsSevenCharacters()
+    {
+        Assert.Equal(7, LinodeRootPassword.MinLength);
+        Assert.False(new LinodeRootPassword("abcdef").IsWithinLimits);
+        Assert.True(new LinodeRootPassword("abcdefg").IsWithinLimits);
+    }
+
+    /// <summary>
     /// The password prints masked, alone and inside the record that holds it.
     /// </summary>
     [Fact]

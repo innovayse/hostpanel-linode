@@ -198,11 +198,11 @@ public sealed class LinodeApiClientTests
     {
         var create = new LinodeCreateInstanceWire("r", "t", "l", "i", "Sample-pass-9154", null, [], false, true);
         var rebuild = new LinodeRebuildWire("i", "Sample-pass-9154", true);
-        var disk = new LinodeDiskPasswordWire("Sample-pass-9154");
+        var reset = new LinodeRootPasswordWire("Sample-pass-9154");
 
         Assert.DoesNotContain("Sample-pass-9154", create.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("Sample-pass-9154", rebuild.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain("Sample-pass-9154", disk.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Sample-pass-9154", reset.ToString(), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -712,6 +712,41 @@ public sealed class LinodeApiClientTests
         Assert.Equal("g6-standard-2", result.Value.PlanId);
         Assert.True(result.Value.IsSettled);
         Assert.Equal(1, Clock.Pauses);
+    }
+
+    /// <summary>
+    /// An instance that carries the mark of a power off is settled only when the platform has booted it, and the client
+    /// sends no boot of its own.
+    /// </summary>
+    [Fact]
+    public async Task Resize_MarkedInstance_WaitsForThePlatformToBootIt()
+    {
+        var instance = Cloud.AddInstance("web-0142");
+        instance.Tags.Add("hostpanel-was-running");
+
+        var result = await Client().ResizeAsync(instance.Id, "g6-standard-2", CancellationToken.None);
+
+        Assert.Null(result.Failure);
+        Assert.True(result.Value.IsRunning);
+        Assert.Equal(0, Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
+    }
+
+    /// <summary>
+    /// A marked instance that the platform leaves off is thrown as unsettled, because the client does not boot it; the
+    /// retry of the operation does.
+    /// </summary>
+    [Fact]
+    public async Task Resize_MarkedInstanceThePlatformLeavesOff_ThrowsUnsettled()
+    {
+        var instance = Cloud.AddInstance("web-0142");
+        instance.Tags.Add("hostpanel-was-running");
+        Cloud.ResizeBoots = false;
+
+        var thrown = await Assert.ThrowsAsync<LinodeApiException>(
+            () => Client().ResizeAsync(instance.Id, "g6-standard-2", CancellationToken.None));
+
+        Assert.Equal(LinodeApiFailureKind.Unsettled, thrown.Kind);
+        Assert.Equal(0, Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
     }
 
     /// <summary>

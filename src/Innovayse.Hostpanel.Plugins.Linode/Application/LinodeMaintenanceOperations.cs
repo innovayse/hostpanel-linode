@@ -97,16 +97,18 @@ internal sealed class LinodeMaintenanceOperations
     }
 
     /// <summary>
-    /// Sets the root password of an instance. The platform sets the password of one disk and only while the instance is
-    /// off, so a running instance is marked, shut down, given the password and booted again.
+    /// Sets the root password of an instance. The platform does it only while the instance is off, so a running
+    /// instance is marked, shut down, given the password and booted again. The password is checked before anything is
+    /// changed. An answer that leaves the outcome unknown, once the instance has been shut down, makes the plugin try
+    /// to bring the instance back to the running state and is then thrown again.
     /// </summary>
     /// <param name="api">The client of the account.</param>
     /// <param name="context">The instance and the new password.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
-    /// A password answer that holds no generated password, because the requested one was applied; <c>Other</c> when the
-    /// instance has no single disk that holds a system; <c>PasswordRejected</c> for a password outside the length
-    /// limits of the platform; or the refusal of the platform.
+    /// A password answer that holds no generated password, because the requested one was applied;
+    /// <c>PasswordRejected</c> for a password outside the length limits of the platform; or the refusal of the
+    /// platform.
     /// </returns>
     /// <exception cref="LinodeApiException">
     /// The platform answered something that leaves the outcome unknown, or the instance is changing state.
@@ -136,18 +138,7 @@ internal sealed class LinodeMaintenanceOperations
         }
 
         LinodeInstanceAccess.RequireSettled(instance);
-        var disks = await api.ListDisksAsync(instance.Id, ct);
-        if (disks.Failure is { } disksFailure)
-        {
-            return LinodeInstanceAccess.ValueFor<VirtualServerRootPassword>(disksFailure);
-        }
-
-        if (disks.Value.Where(disk => disk.HoldsSystem).ToList() is not [{ } system])
-        {
-            return ValueResult<VirtualServerRootPassword, PanelRefusalReason>.Refused(PanelRefusalReason.Other);
-        }
-
-        var failure = await SetPasswordAsync(api, instance, system, password, ct);
+        var failure = await SetPasswordAsync(api, instance, password, ct);
         if (failure is not null)
         {
             return LinodeInstanceAccess.ValueFor<VirtualServerRootPassword>(failure.Value);
@@ -227,39 +218,66 @@ internal sealed class LinodeMaintenanceOperations
     }
 
     /// <summary>
-    /// Sets the password of the disk that holds the system, with the instance off, and brings the instance back to the
-    /// running state when it ran before.
+    /// Sets the root password of the instance with the instance off, and brings the instance back to the running state
+    /// when it ran before. An answer that leaves the outcome unknown is thrown after a try to bring the instance back,
+    /// because the host's retry may come late and a client's server should not wait for it.
     /// </summary>
     /// <param name="api">The client of the account.</param>
     /// <param name="instance">The instance as it was read.</param>
-    /// <param name="system">The disk that holds the system.</param>
     /// <param name="password">The password to set.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The failure of the first step that was refused, or <see langword="null"/> when all is done.</returns>
+    /// <exception cref="LinodeApiException">
+    /// A step answered something that leaves the outcome unknown, or the instance is changing state.
+    /// </exception>
     private static async Task<LinodeFailure?> SetPasswordAsync(
         ILinodeApi api,
         LinodeInstance instance,
-        LinodeDisk system,
         LinodeRootPassword password,
         CancellationToken ct)
     {
-        if (instance.IsRunning)
+        try
         {
-            var failure = await PowerOffAsync(api, instance, ct);
-            if (failure is not null)
+            if (instance.IsRunning && await PowerOffAsync(api, instance, ct) is { } notOff)
             {
-                return failure;
+                return notOff;
+            }
+
+            var reset = await api.ResetRootPasswordAsync(instance.Id, password, ct);
+            if (reset.Failure is { } notReset)
+            {
+                _ = await LinodeRunningMark.RestoreAsync(api, instance.Id, ct);
+                return notReset;
             }
         }
-
-        var reset = await api.ResetDiskPasswordAsync(instance.Id, system.Id, password, ct);
-        if (reset.Failure is { } notReset)
+        catch (LinodeApiException)
         {
-            _ = await LinodeRunningMark.RestoreAsync(api, instance.Id, ct);
-            return notReset;
+            await TryRestoreAsync(api, instance.Id, ct);
+            throw;
         }
 
         return await LinodeRunningMark.RestoreAsync(api, instance.Id, ct);
+    }
+
+    /// <summary>
+    /// Tries to bring an instance back to the running state while another failure is on its way to the host. The
+    /// failure the host needs to hear is that other one, so a failure of this try is not reported in its place; the
+    /// mark stays on the instance and the host's retry restores it.
+    /// </summary>
+    /// <param name="api">The client of the account.</param>
+    /// <param name="id">The platform's id of the instance.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task that completes when the try is over.</returns>
+    private static async Task TryRestoreAsync(ILinodeApi api, long id, CancellationToken ct)
+    {
+        try
+        {
+            _ = await LinodeRunningMark.RestoreAsync(api, id, ct);
+        }
+        catch (LinodeApiException)
+        {
+            // Best effort by design: the mark is still on the instance, so the retry finishes the restore.
+        }
     }
 
     /// <summary>

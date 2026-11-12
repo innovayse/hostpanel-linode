@@ -297,6 +297,7 @@ public sealed class LinodeCreateTests
     [Theory]
     [InlineData(0)]
     [InlineData(5)]
+    [InlineData(6)]
     [InlineData(129)]
     public async Task Create_PasswordOutsideTheLimits_IsRefusedWithPasswordRejected(int length)
     {

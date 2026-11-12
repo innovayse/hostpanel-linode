@@ -89,16 +89,6 @@ internal static class LinodeWireMapper
     }
 
     /// <summary>
-    /// Maps a disk.
-    /// </summary>
-    /// <param name="wire">The disk.</param>
-    /// <returns>The disk, or <see langword="null"/> for a disk without an id.</returns>
-    public static LinodeDisk? ToDisk(LinodeDiskWire wire)
-    {
-        return wire.Id is { } id and > 0 ? new LinodeDisk(id, LinodeFilesystems.HoldsSystem(wire.Filesystem)) : null;
-    }
-
-    /// <summary>
     /// Collects the plans a region has in stock.
     /// </summary>
     /// <param name="wire">The answer: one entry for each plan of the region.</param>

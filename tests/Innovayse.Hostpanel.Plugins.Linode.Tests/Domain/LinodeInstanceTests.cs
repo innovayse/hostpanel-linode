@@ -41,6 +41,30 @@ public sealed class LinodeInstanceTests
     }
 
     /// <summary>
+    /// An instance that carries the mark of a power off is back in its state only when it runs; an unmarked one is
+    /// back as soon as it is settled.
+    /// </summary>
+    /// <param name="status">The status.</param>
+    /// <param name="marked">Whether the instance carries the mark.</param>
+    /// <param name="expected">Whether the instance is back in its state.</param>
+    [Theory]
+    [InlineData(LinodeInstanceStatus.Running, true, true)]
+    [InlineData(LinodeInstanceStatus.Offline, true, false)]
+    [InlineData(LinodeInstanceStatus.Booting, true, false)]
+    [InlineData(LinodeInstanceStatus.Running, false, true)]
+    [InlineData(LinodeInstanceStatus.Offline, false, true)]
+    [InlineData(LinodeInstanceStatus.Migrating, false, false)]
+    public void IsBackInItsState_DependsOnTheStatusAndTheMark(
+        LinodeInstanceStatus status,
+        bool marked,
+        bool expected)
+    {
+        var instance = marked ? Instance(status, "hostpanel-was-running") : Instance(status);
+
+        Assert.Equal(expected, instance.IsBackInItsState);
+    }
+
+    /// <summary>
     /// The power state the host shows follows the status for every status the plugin knows.
     /// </summary>
     /// <param name="status">The status.</param>

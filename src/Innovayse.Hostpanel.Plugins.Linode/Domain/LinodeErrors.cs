@@ -55,6 +55,9 @@ public static class LinodeErrors
     /// <paramref name="failure"/> is <see cref="LinodeFailure.NotFound"/>: a missing resource is an outcome of its own
     /// where it is expected, and anywhere else it is an answer the plugin cannot act on.
     /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="failure"/> is a value this code does not handle.
+    /// </exception>
     public static PanelRefusalReason ToRefusal(LinodeFailure failure)
     {
         return failure switch

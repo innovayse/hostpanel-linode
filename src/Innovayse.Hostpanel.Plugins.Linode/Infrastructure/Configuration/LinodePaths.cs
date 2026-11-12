@@ -38,11 +38,6 @@ public static class LinodePaths
     public const string Availability = "availability";
 
     /// <summary>
-    /// The part of a path that names the disks of an instance.
-    /// </summary>
-    public const string Disks = "disks";
-
-    /// <summary>
     /// The action that powers an instance on.
     /// </summary>
     public const string Boot = "boot";
@@ -68,7 +63,7 @@ public static class LinodePaths
     public const string Rebuild = "rebuild";
 
     /// <summary>
-    /// The action that sets the password of a disk.
+    /// The action that sets the root password of an instance.
     /// </summary>
     public const string Password = "password";
 
@@ -91,27 +86,6 @@ public static class LinodePaths
     public static string InstanceAction(long id, string action)
     {
         return $"{Instance(id)}/{action}";
-    }
-
-    /// <summary>
-    /// Builds the path of the disks of one instance.
-    /// </summary>
-    /// <param name="id">The platform's id of the instance.</param>
-    /// <returns>The path.</returns>
-    public static string InstanceDisks(long id)
-    {
-        return $"{Instance(id)}/{Disks}";
-    }
-
-    /// <summary>
-    /// Builds the path that sets the password of one disk.
-    /// </summary>
-    /// <param name="id">The platform's id of the instance.</param>
-    /// <param name="diskId">The platform's id of the disk.</param>
-    /// <returns>The path.</returns>
-    public static string DiskPassword(long id, long diskId)
-    {
-        return $"{InstanceDisks(id)}/{LinodeReferences.Format(diskId)}/{Password}";
     }
 
     /// <summary>

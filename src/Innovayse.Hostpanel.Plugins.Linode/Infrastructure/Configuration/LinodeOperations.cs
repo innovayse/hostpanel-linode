@@ -77,12 +77,7 @@ public static class LinodeOperations
     public const string Rebuild = "rebuild";
 
     /// <summary>
-    /// Reads the disks of an instance.
-    /// </summary>
-    public const string ListDisks = "list disks";
-
-    /// <summary>
-    /// Sets the password of a disk.
+    /// Sets the root password of an instance.
     /// </summary>
     public const string ResetPassword = "reset root password";
 }

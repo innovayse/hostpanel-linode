@@ -120,7 +120,9 @@ public interface ILinodeApi
     Task<LinodeResult> SetTagsAsync(long id, IReadOnlyList<string> tags, CancellationToken ct);
 
     /// <summary>
-    /// Moves an instance to another plan and waits until it has settled on it.
+    /// Moves an instance to another plan and waits until it has settled on it. The platform powers an instance that
+    /// ran before back on once it is moved, and the wait takes that as part of the move: an instance that carries the
+    /// mark of a power off is not settled until it runs.
     /// </summary>
     /// <param name="id">The platform's id of the instance.</param>
     /// <param name="planId">The id of the plan.</param>
@@ -143,24 +145,11 @@ public interface ILinodeApi
         CancellationToken ct);
 
     /// <summary>
-    /// Lists the disks of an instance.
+    /// Sets the root password of an instance. The platform wants the instance powered off.
     /// </summary>
     /// <param name="id">The platform's id of the instance.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Every disk; <c>NotFound</c> when the account holds no such instance.</returns>
-    Task<LinodeResult<IReadOnlyList<LinodeDisk>>> ListDisksAsync(long id, CancellationToken ct);
-
-    /// <summary>
-    /// Sets the root password on a disk. The platform wants the instance powered off.
-    /// </summary>
-    /// <param name="id">The platform's id of the instance.</param>
-    /// <param name="diskId">The platform's id of the disk that holds the system.</param>
     /// <param name="password">The password to set.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Success, or the refusal.</returns>
-    Task<LinodeResult> ResetDiskPasswordAsync(
-        long id,
-        long diskId,
-        LinodeRootPassword password,
-        CancellationToken ct);
+    Task<LinodeResult> ResetRootPasswordAsync(long id, LinodeRootPassword password, CancellationToken ct);
 }

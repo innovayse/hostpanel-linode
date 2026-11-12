@@ -186,6 +186,9 @@ internal sealed class LinodeReadOperations
     /// <c>Connected</c> with the number of instances, <c>AuthenticationFailed</c> when the token is refused,
     /// <c>Unreachable</c> otherwise.
     /// </returns>
+    /// <exception cref="InvalidOperationException">
+    /// The platform's failure is a value this code does not handle.
+    /// </exception>
     public async Task<PanelConnectionTestResult> TestConnectionAsync(ILinodeApi api, CancellationToken ct)
     {
         try

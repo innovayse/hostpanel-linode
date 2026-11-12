@@ -70,6 +70,12 @@ public sealed record LinodeInstance(
     public bool IsSettled => IsRunning || IsPoweredOff;
 
     /// <summary>
+    /// Gets a value indicating whether the instance is settled in the state it had before an operation powered it off:
+    /// it runs when it carries the mark of that operation, and any settled state will do when it carries none.
+    /// </summary>
+    public bool IsBackInItsState => IsSettled && (!IsAwaitingPowerOn || IsRunning);
+
+    /// <summary>
     /// Gets the power state the host shows: suspended wins over the platform's status; a state in between is shown as
     /// provisioning.
     /// </summary>

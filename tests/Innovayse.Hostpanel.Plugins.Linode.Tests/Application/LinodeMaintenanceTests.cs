@@ -1,6 +1,7 @@
 using System.Net;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Provisioning;
+using Innovayse.Hostpanel.Plugins.Linode.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.Linode.Domain.Exceptions;
 using Innovayse.Hostpanel.Plugins.Linode.Tests.Support;
 using Microsoft.Extensions.Logging;
@@ -76,19 +77,43 @@ public sealed class LinodeMaintenanceTests
     }
 
     /// <summary>
-    /// A platform that leaves the instance off after the resize is made to boot it again.
+    /// A platform that boots the instance itself after the resize is not raced: the plugin sends no boot of its own.
     /// </summary>
     [Fact]
-    public async Task ChangePlan_PlatformLeavesTheInstanceOff_BootsItAgain()
+    public async Task ChangePlan_PlatformBootsTheInstance_SendsNoBootOfItsOwn()
     {
         var instance = Harness.Cloud.AddInstance("web-0142");
-        Harness.Cloud.ResizeBoots = false;
 
         var result = await Harness.Provider.ChangePlanAsync(
             ChangePlan(instance, "g6-standard-4"),
             CancellationToken.None);
 
         Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
+        Assert.Equal("running", instance.Status);
+        Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
+        Assert.DoesNotContain(Mark, instance.Tags);
+    }
+
+    /// <summary>
+    /// A platform that leaves the instance off after the resize is waited for, then thrown as unsettled with the mark
+    /// kept, and the retry boots the instance and takes the mark off.
+    /// </summary>
+    [Fact]
+    public async Task ChangePlan_PlatformLeavesTheInstanceOff_RetryBootsIt()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142");
+        Harness.Cloud.ResizeBoots = false;
+        var thrown = await Assert.ThrowsAsync<LinodeApiException>(
+            () => Harness.Provider.ChangePlanAsync(ChangePlan(instance, "g6-standard-4"), CancellationToken.None));
+        Assert.Equal(LinodeApiFailureKind.Unsettled, thrown.Kind);
+        Assert.Equal("offline", instance.Status);
+        Assert.Contains(Mark, instance.Tags);
+
+        var retry = await Harness.Provider.ChangePlanAsync(
+            ChangePlan(instance, "g6-standard-4"),
+            CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Succeeded, retry.Outcome);
         Assert.Equal("running", instance.Status);
         Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
         Assert.DoesNotContain(Mark, instance.Tags);
@@ -288,8 +313,8 @@ public sealed class LinodeMaintenanceTests
     }
 
     /// <summary>
-    /// A password reset of a running instance marks it, shuts it down, sets the password on the disk that holds the
-    /// system, boots it again and takes the mark off.
+    /// A password reset of a running instance marks it, shuts it down, sets the password on the instance, boots it
+    /// again and takes the mark off.
     /// </summary>
     [Fact]
     public async Task ResetRootPassword_RunningInstance_ShutsDownSetsThePasswordAndRestoresTheState()
@@ -312,7 +337,7 @@ public sealed class LinodeMaintenanceTests
             {
                 $"/v4/linode/instances/{instance.Id}",
                 $"/v4/linode/instances/{instance.Id}/shutdown",
-                $"/v4/linode/instances/{instance.Id}/disks/{instance.Id * 10 + 1}/password",
+                $"/v4/linode/instances/{instance.Id}/password",
                 $"/v4/linode/instances/{instance.Id}/boot",
                 $"/v4/linode/instances/{instance.Id}",
             },
@@ -336,17 +361,46 @@ public sealed class LinodeMaintenanceTests
     }
 
     /// <summary>
-    /// A reset interrupted after the instance went off is finished by the retry, which brings the instance back.
+    /// A reset that keeps throwing after the instance went off brings the instance back to the running state with the
+    /// mark off, and then throws the same failure.
     /// </summary>
     [Fact]
-    public async Task ResetRootPassword_InterruptedAfterShutdown_RetryRestoresTheRunningState()
+    public async Task ResetRootPassword_KeepsThrowingAfterShutdown_RestoresTheRunningStateAndRethrows()
     {
         var instance = Harness.Cloud.AddInstance("web-0142");
         Harness.Cloud.Override = request => request.Path.EndsWith("/password", StringComparison.Ordinal)
             ? FakeLinode.Error(HttpStatusCode.ServiceUnavailable)
             : null;
-        await Assert.ThrowsAsync<LinodeApiException>(
+
+        var thrown = await Assert.ThrowsAsync<LinodeApiException>(
             () => Harness.Provider.ResetRootPasswordAsync(Reset(instance), CancellationToken.None));
+
+        Assert.Equal(LinodeApiFailureKind.ServerError, thrown.Kind);
+        Assert.Equal("running", instance.Status);
+        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
+        Assert.Null(instance.RootPassword);
+    }
+
+    /// <summary>
+    /// A reset that throws after the instance went off, with a restore that fails too, throws the failure of the reset
+    /// and leaves the mark on the instance, and the retry finishes the reset and brings the instance back.
+    /// </summary>
+    [Fact]
+    public async Task ResetRootPassword_RestoreFailsToo_ThrowsTheResetFailureAndTheRetryRestores()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142");
+        Harness.Cloud.Override = request => request.Path switch
+        {
+            var path when path.EndsWith("/password", StringComparison.Ordinal) =>
+                FakeLinode.Error(HttpStatusCode.ServiceUnavailable),
+            var path when path.EndsWith("/boot", StringComparison.Ordinal) =>
+                FakeLinode.Error(HttpStatusCode.TooManyRequests),
+            _ => null,
+        };
+        var thrown = await Assert.ThrowsAsync<LinodeApiException>(
+            () => Harness.Provider.ResetRootPasswordAsync(Reset(instance), CancellationToken.None));
+        Assert.Equal(LinodeApiFailureKind.ServerError, thrown.Kind);
         Assert.Equal("offline", instance.Status);
         Assert.Contains(Mark, instance.Tags);
         Harness.Cloud.Override = null;
@@ -378,14 +432,18 @@ public sealed class LinodeMaintenanceTests
     }
 
     /// <summary>
-    /// A password outside the platform's length limits is refused before anything is changed.
+    /// A password outside the platform's length limits is refused before anything is changed, so a running instance
+    /// is not shut down for it.
     /// </summary>
-    [Fact]
-    public async Task ResetRootPassword_PasswordOutsideTheLimits_IsRefusedWithPasswordRejected()
+    /// <param name="password">The password.</param>
+    [Theory]
+    [InlineData("short")]
+    [InlineData("sixsix")]
+    public async Task ResetRootPassword_PasswordOutsideTheLimits_IsRefusedWithPasswordRejected(string password)
     {
         var instance = Harness.Cloud.AddInstance("web-0142");
 
-        var result = await Harness.Provider.ResetRootPasswordAsync(Reset(instance, "short"), CancellationToken.None);
+        var result = await Harness.Provider.ResetRootPasswordAsync(Reset(instance, password), CancellationToken.None);
 
         Assert.Equal(PanelRefusalReason.PasswordRejected, result.Reason);
         Assert.Equal(0, Harness.Cloud.Requests.Count(request => request.Method != HttpMethod.Get));
@@ -419,7 +477,7 @@ public sealed class LinodeMaintenanceTests
         var post = Assert.Single(
             Harness.Cloud.Requests,
             request => request.Path.EndsWith("/password", StringComparison.Ordinal));
-        Assert.Equal("{\"password\":\"New-pass-4417\"}", post.Body);
+        Assert.Equal("{\"root_pass\":\"New-pass-4417\"}", post.Body);
         Assert.DoesNotContain("New-pass-4417", post.Path + post.RawQuery, StringComparison.Ordinal);
         Assert.DoesNotContain(Harness.Log.Lines, line => line.Contains("New-pass-4417", StringComparison.Ordinal));
     }

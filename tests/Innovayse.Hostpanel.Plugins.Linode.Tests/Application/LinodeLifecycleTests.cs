@@ -225,13 +225,16 @@ public sealed class LinodeLifecycleTests
     /// <summary>
     /// A password outside the platform's length limits is refused and nothing is erased.
     /// </summary>
-    [Fact]
-    public async Task Rebuild_PasswordOutsideTheLimits_IsRefusedWithPasswordRejected()
+    /// <param name="password">The password.</param>
+    [Theory]
+    [InlineData("short")]
+    [InlineData("sixsix")]
+    public async Task Rebuild_PasswordOutsideTheLimits_IsRefusedWithPasswordRejected(string password)
     {
         var instance = Harness.Cloud.AddInstance("web-0142");
 
         var result = await Harness.Provider.RebuildServerAsync(
-            Rebuild(instance, "linode/debian12", "short"),
+            Rebuild(instance, "linode/debian12", password),
             CancellationToken.None);
 
         Assert.Equal(PanelRefusalReason.PasswordRejected, result.Reason);

@@ -252,7 +252,7 @@ internal sealed class LinodeApiClient : ILinodeApi
         var settled = await _waiter.WaitForAsync(
             id,
             call.Operation,
-            instance => instance.PlanId == planId && instance.IsSettled,
+            instance => instance.PlanId == planId && instance.IsBackInItsState,
             LinodePolling.ChangeWait,
             ct);
         return LinodeResult<LinodeInstance>.Accept(settled);
@@ -289,25 +289,12 @@ internal sealed class LinodeApiClient : ILinodeApi
     }
 
     /// <inheritdoc/>
-    public async Task<LinodeResult<IReadOnlyList<LinodeDisk>>> ListDisksAsync(long id, CancellationToken ct)
-    {
-        return await ReadAllAsync<LinodeDiskWire, LinodeDisk>(
-            query => LinodeCall.Get(LinodeOperations.ListDisks, LinodePaths.InstanceDisks(id), query),
-            LinodeWireMapper.ToDisk,
-            ct);
-    }
-
-    /// <inheritdoc/>
-    public Task<LinodeResult> ResetDiskPasswordAsync(
-        long id,
-        long diskId,
-        LinodeRootPassword password,
-        CancellationToken ct)
+    public Task<LinodeResult> ResetRootPasswordAsync(long id, LinodeRootPassword password, CancellationToken ct)
     {
         var call = LinodeCall.Post(
             LinodeOperations.ResetPassword,
-            LinodePaths.DiskPassword(id, diskId),
-            new LinodeDiskPasswordWire(password.Value));
+            LinodePaths.InstanceAction(id, LinodePaths.Password),
+            new LinodeRootPasswordWire(password.Value));
         return _sender.SendAsync(call, ct);
     }
 

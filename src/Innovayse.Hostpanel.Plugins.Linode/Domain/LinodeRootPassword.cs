@@ -12,7 +12,7 @@ public sealed record LinodeRootPassword(string Value)
     /// <summary>
     /// The fewest characters Linode accepts in a root password.
     /// </summary>
-    public const int MinLength = 6;
+    public const int MinLength = 7;
 
     /// <summary>
     /// The most characters Linode accepts in a root password.

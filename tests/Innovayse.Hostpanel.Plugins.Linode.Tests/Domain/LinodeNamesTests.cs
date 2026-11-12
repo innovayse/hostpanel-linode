@@ -15,22 +15,24 @@ public sealed class LinodeNamesTests
     [InlineData("web")]
     [InlineData("web-0142")]
     [InlineData("a_b.c-d1")]
-    [InlineData("0abc")]
     public void IsValid_NameThatFollowsTheRule_IsTrue(string name)
     {
         Assert.True(LinodeNames.IsValid(name));
     }
 
     /// <summary>
-    /// Names that are too short, too long, start or end with a separator, hold two separators in a row, or hold a
-    /// character outside the lower case subset are invalid.
+    /// Names that are too short, too long, start with a digit or a separator, end with a separator, hold two
+    /// separators in a row, or hold a character outside the lower case subset are invalid.
     /// </summary>
     /// <param name="name">The name.</param>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("ab")]
+    [InlineData("0abc")]
+    [InlineData("9web")]
     [InlineData("-web")]
+    [InlineData("_web")]
     [InlineData("web-")]
     [InlineData("web--01")]
     [InlineData("web-.01")]

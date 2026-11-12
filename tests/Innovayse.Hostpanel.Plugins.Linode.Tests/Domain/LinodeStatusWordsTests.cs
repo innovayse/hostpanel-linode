@@ -63,21 +63,4 @@ public sealed class LinodeStatusWordsTests
     {
         Assert.Equal(expected, LinodeImageStatuses.IsInstallable(status));
     }
-
-    /// <summary>
-    /// Only ext3 and ext4 disks hold a system.
-    /// </summary>
-    /// <param name="filesystem">The word.</param>
-    /// <param name="expected">Whether the disk holds a system.</param>
-    [Theory]
-    [InlineData("ext4", true)]
-    [InlineData("ext3", true)]
-    [InlineData("swap", false)]
-    [InlineData("raw", false)]
-    [InlineData("initrd", false)]
-    [InlineData(null, false)]
-    public void Filesystem_HoldsASystemOnlyForExt(string? filesystem, bool expected)
-    {
-        Assert.Equal(expected, LinodeFilesystems.HoldsSystem(filesystem));
-    }
 }

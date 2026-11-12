@@ -2,9 +2,10 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Domain;
 
 /// <summary>
 /// The rule for an instance name. The plugin sends the name as the label of the instance. Linode accepts 3 to 64
-/// characters that start and end with a letter or a digit and hold letters, digits, hyphens, underscores and periods,
-/// with no two of the last three side by side. The plugin accepts the lower case subset of that, so a label read back
-/// is always the label that was sent. Anything else is refused before a request is sent.
+/// characters that start with a letter and hold letters, digits, hyphens, underscores and periods, with no doubled
+/// hyphen, underscore or period. The plugin accepts the lower case subset of that, and in addition asks for a letter
+/// or a digit at the end and no two separators side by side, so a label read back is always the label that was sent.
+/// Anything else is refused before a request is sent.
 /// </summary>
 public static class LinodeNames
 {
@@ -35,7 +36,7 @@ public static class LinodeNames
             return false;
         }
 
-        if (!IsAlphanumeric(name[0]) || !IsAlphanumeric(name[^1]))
+        if (!IsLetter(name[0]) || !IsAlphanumeric(name[^1]))
         {
             return false;
         }
@@ -58,13 +59,23 @@ public static class LinodeNames
     }
 
     /// <summary>
+    /// Tells whether a character is a lower case letter.
+    /// </summary>
+    /// <param name="character">The character.</param>
+    /// <returns><see langword="true"/> for a to z.</returns>
+    private static bool IsLetter(char character)
+    {
+        return character is >= 'a' and <= 'z';
+    }
+
+    /// <summary>
     /// Tells whether a character is a lower case letter or a digit.
     /// </summary>
     /// <param name="character">The character.</param>
     /// <returns><see langword="true"/> for a to z and 0 to 9.</returns>
     private static bool IsAlphanumeric(char character)
     {
-        return character is (>= 'a' and <= 'z') or (>= '0' and <= '9');
+        return IsLetter(character) || character is >= '0' and <= '9';
     }
 
     /// <summary>
