@@ -1,7 +1,6 @@
 using System.Net;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Provisioning;
-using Innovayse.Hostpanel.Plugins.Linode.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.Linode.Domain.Exceptions;
 using Innovayse.Hostpanel.Plugins.Linode.Tests.Support;
 using Microsoft.Extensions.Logging;
