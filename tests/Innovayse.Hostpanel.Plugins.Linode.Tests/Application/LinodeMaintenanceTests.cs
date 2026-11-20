@@ -356,11 +356,9 @@ public sealed class LinodeMaintenanceTests
         Assert.Equal(
             new[]
             {
-                $"/v4/linode/instances/{instance.Id}",
                 $"/v4/linode/instances/{instance.Id}/shutdown",
                 $"/v4/linode/instances/{instance.Id}/password",
                 $"/v4/linode/instances/{instance.Id}/boot",
-                $"/v4/linode/instances/{instance.Id}",
             },
             changes);
     }

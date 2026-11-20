@@ -237,7 +237,6 @@ public sealed class LinodePowerTests
         Assert.Single(changes);
         Assert.EndsWith("/shutdown", changes[0].Path, StringComparison.Ordinal);
         Assert.True(await Harness.IsMarkedAsync(instance, LinodeMark.Suspended));
-        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.Suspended));
         Assert.Equal(new[] { "hostpanel-service-42", "customer-tag" }, instance.Tags);
         Assert.Equal("offline", instance.Status);
     }
