@@ -25,6 +25,9 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Domain;
 /// <param name="BandwidthBytes">
 /// The traffic the plan allows in a month in bytes, or <see langword="null"/> when the platform does not say.
 /// </param>
+/// <param name="Vcpus">
+/// The number of virtual processors of the plan, or <see langword="null"/> when the platform does not say.
+/// </param>
 public sealed record LinodeInstance(
     long Id,
     string Label,
@@ -36,23 +39,13 @@ public sealed record LinodeInstance(
     string? Ipv6Address,
     long? MemoryBytes,
     long? DiskBytes,
-    long? BandwidthBytes)
+    long? BandwidthBytes,
+    int? Vcpus)
 {
     /// <summary>
     /// Gets the provisioning reference of the instance: its id as text.
     /// </summary>
     public string Reference => LinodeReferences.Format(Id);
-
-    /// <summary>
-    /// Gets a value indicating whether the host suspended the instance.
-    /// </summary>
-    public bool IsSuspended => LinodeTags.IsSuspended(Tags);
-
-    /// <summary>
-    /// Gets a value indicating whether the instance carries the mark of an operation that powers it off and has yet to
-    /// power it on again.
-    /// </summary>
-    public bool IsAwaitingPowerOn => LinodeTags.WasRunningBeforeChange(Tags);
 
     /// <summary>
     /// Gets a value indicating whether the instance is powered on.
@@ -70,43 +63,36 @@ public sealed record LinodeInstance(
     public bool IsSettled => IsRunning || IsPoweredOff;
 
     /// <summary>
-    /// Gets a value indicating whether the instance is settled in the state it had before an operation powered it off:
-    /// it runs when it carries the mark of that operation, and any settled state will do when it carries none.
+    /// Works out the power state the host shows: suspended wins over the platform's status; a state in between is
+    /// shown as provisioning.
     /// </summary>
-    public bool IsBackInItsState => IsSettled && (!IsAwaitingPowerOn || IsRunning);
-
-    /// <summary>
-    /// Gets the power state the host shows: suspended wins over the platform's status; a state in between is shown as
-    /// provisioning.
-    /// </summary>
+    /// <param name="suspended">Whether the host suspended the instance, which the platform does not know.</param>
+    /// <returns>The power state, or <see langword="null"/> when the platform's state cannot be shown.</returns>
     /// <exception cref="InvalidOperationException">The status is a value this code does not handle.</exception>
-    public VirtualServerPowerState? PowerState
+    public VirtualServerPowerState? PowerStateWhen(bool suspended)
     {
-        get
+        if (suspended)
         {
-            if (IsSuspended)
-            {
-                return VirtualServerPowerState.Suspended;
-            }
-
-            return Status switch
-            {
-                LinodeInstanceStatus.Running => VirtualServerPowerState.Running,
-                LinodeInstanceStatus.Offline or LinodeInstanceStatus.Stopped => VirtualServerPowerState.Stopped,
-                LinodeInstanceStatus.BillingSuspension => VirtualServerPowerState.Suspended,
-                LinodeInstanceStatus.Provisioning
-                    or LinodeInstanceStatus.Booting
-                    or LinodeInstanceStatus.Rebooting
-                    or LinodeInstanceStatus.Rebuilding
-                    or LinodeInstanceStatus.Migrating
-                    or LinodeInstanceStatus.Cloning
-                    or LinodeInstanceStatus.Restoring
-                    or LinodeInstanceStatus.Busy => VirtualServerPowerState.Provisioning,
-                LinodeInstanceStatus.ShuttingDown
-                    or LinodeInstanceStatus.Deleting
-                    or LinodeInstanceStatus.Unknown => null,
-                _ => throw new InvalidOperationException("The instance has a status this code does not handle."),
-            };
+            return VirtualServerPowerState.Suspended;
         }
+
+        return Status switch
+        {
+            LinodeInstanceStatus.Running => VirtualServerPowerState.Running,
+            LinodeInstanceStatus.Offline or LinodeInstanceStatus.Stopped => VirtualServerPowerState.Stopped,
+            LinodeInstanceStatus.BillingSuspension => VirtualServerPowerState.Suspended,
+            LinodeInstanceStatus.Provisioning
+                or LinodeInstanceStatus.Booting
+                or LinodeInstanceStatus.Rebooting
+                or LinodeInstanceStatus.Rebuilding
+                or LinodeInstanceStatus.Migrating
+                or LinodeInstanceStatus.Cloning
+                or LinodeInstanceStatus.Restoring
+                or LinodeInstanceStatus.Busy => VirtualServerPowerState.Provisioning,
+            LinodeInstanceStatus.ShuttingDown
+                or LinodeInstanceStatus.Deleting
+                or LinodeInstanceStatus.Unknown => null,
+            _ => throw new InvalidOperationException("The instance has a status this code does not handle."),
+        };
     }
 }

@@ -1,7 +1,7 @@
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Provisioning;
 using Innovayse.Hostpanel.Plugins.Linode.Application.Interfaces;
-using Innovayse.Hostpanel.Plugins.Linode.Domain;
+using Innovayse.Hostpanel.Plugins.Linode.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.Linode.Domain.Exceptions;
 using Microsoft.Extensions.Logging;
 
@@ -10,9 +10,9 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Application;
 /// <summary>
 /// Start, stop, reboot, suspend and unsuspend. Every operation reads the instance first and acts only when its state is
 /// not already the wanted one, so a repeat is a success. Linode has no suspension the host can set: a suspended
-/// instance is shut down and carries the <see cref="LinodeTags.Suspended"/> tag, and a start, a reboot, a plan change,
-/// a rebuild and a password reset are refused for it until the tag is removed. The tag is written before the shutdown,
-/// so a client cannot start an instance between the two steps.
+/// instance is shut down and carries the <see cref="LinodeMark.Suspended"/> mark in the plugin store, and a start, a
+/// reboot, a plan change, a rebuild and a password reset are refused for it until the mark is cleared. The mark is
+/// set before the shutdown, so a client cannot start an instance between the two steps.
 /// </summary>
 internal sealed class LinodePowerOperations
 {
@@ -22,12 +22,19 @@ internal sealed class LinodePowerOperations
     private readonly ILogger _logger;
 
     /// <summary>
+    /// The marks of the instances, which say whether one is suspended.
+    /// </summary>
+    private readonly ILinodeMarks _marks;
+
+    /// <summary>
     /// Initializes the operations.
     /// </summary>
     /// <param name="logger">Structured logger.</param>
-    public LinodePowerOperations(ILogger logger)
+    /// <param name="marks">The marks of the instances.</param>
+    public LinodePowerOperations(ILogger logger, ILinodeMarks marks)
     {
         _logger = logger;
+        _marks = marks;
     }
 
     /// <summary>
@@ -52,7 +59,7 @@ internal sealed class LinodePowerOperations
         }
 
         var instance = loaded.Value;
-        if (instance.IsSuspended)
+        if (await _marks.IsSetAsync(instance.Id, LinodeMark.Suspended, ct))
         {
             return LinodeInstanceAccess.Suspended();
         }
@@ -128,7 +135,7 @@ internal sealed class LinodePowerOperations
         }
 
         var instance = loaded.Value;
-        if (instance.IsSuspended)
+        if (await _marks.IsSetAsync(instance.Id, LinodeMark.Suspended, ct))
         {
             return LinodeInstanceAccess.Suspended();
         }
@@ -149,13 +156,13 @@ internal sealed class LinodePowerOperations
     }
 
     /// <summary>
-    /// Suspends an instance: tags it, then shuts it down.
+    /// Suspends an instance: marks it, then shuts it down.
     /// </summary>
     /// <param name="api">The client of the account.</param>
     /// <param name="service">The service and its instance.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
-    /// <c>AlreadyApplied</c> for an instance that is tagged and off, otherwise <c>Succeeded</c> once both steps are in
+    /// <c>AlreadyApplied</c> for an instance that is marked and off, otherwise <c>Succeeded</c> once both steps are in
     /// place.
     /// </returns>
     /// <exception cref="LinodeApiException">
@@ -172,17 +179,9 @@ internal sealed class LinodePowerOperations
         var instance = loaded.Value;
         LinodeInstanceAccess.RequireSettled(instance);
         var changed = false;
-        if (!instance.IsSuspended)
+        if (!await _marks.IsSetAsync(instance.Id, LinodeMark.Suspended, ct))
         {
-            var marked = await api.SetTagsAsync(
-                instance.Id,
-                LinodeTags.With(instance.Tags, LinodeTags.Suspended, true),
-                ct);
-            if (marked.Failure is { } notMarked)
-            {
-                return LinodeInstanceAccess.ActionFor(notMarked);
-            }
-
+            await _marks.SetAsync(instance.Id, LinodeMark.Suspended, true, ct);
             changed = true;
         }
 
@@ -206,13 +205,13 @@ internal sealed class LinodePowerOperations
     }
 
     /// <summary>
-    /// Lifts a suspension by removing the tag. The instance stays off until the host starts it.
+    /// Lifts a suspension by clearing the mark. The instance stays off until the host starts it.
     /// </summary>
     /// <param name="api">The client of the account.</param>
     /// <param name="service">The service and its instance.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
-    /// <c>AlreadyApplied</c> for an instance that is not tagged, otherwise the outcome of removing the tag.
+    /// <c>AlreadyApplied</c> for an instance that is not marked, otherwise <c>Succeeded</c> once the mark is cleared.
     /// </returns>
     /// <exception cref="LinodeApiException">
     /// The platform answered something that leaves the outcome unknown.
@@ -226,20 +225,13 @@ internal sealed class LinodePowerOperations
         }
 
         var instance = loaded.Value;
-        if (!instance.IsSuspended)
+        if (!await _marks.IsSetAsync(instance.Id, LinodeMark.Suspended, ct))
         {
             return PanelActionResult.AlreadyDone();
         }
 
-        var cleared = await api.SetTagsAsync(
-            instance.Id,
-            LinodeTags.With(instance.Tags, LinodeTags.Suspended, false),
-            ct);
-        if (cleared.Failure is null)
-        {
-            _logger.LogInformation("Linode instance of service {ServiceId} unsuspended.", service.ServiceId);
-        }
-
-        return LinodeInstanceAccess.ActionFor(cleared, PanelActionResult.Done());
+        await _marks.SetAsync(instance.Id, LinodeMark.Suspended, false, ct);
+        _logger.LogInformation("Linode instance of service {ServiceId} unsuspended.", service.ServiceId);
+        return PanelActionResult.Done();
     }
 }

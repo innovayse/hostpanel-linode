@@ -13,7 +13,7 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Application;
 /// <summary>
 /// The two operations that take a running instance off for a while: a plan change, which the platform runs by
 /// powering the instance off, moving it and booting it again, and the reset of the root password, which the platform
-/// does only on a powered off instance. Both write the <see cref="LinodeTags.WasRunning"/> mark before the instance
+/// does only on a powered off instance. Both set the <see cref="LinodeMark.WasRunning"/> mark before the instance
 /// goes off and bring it back to the running state at the end, on a retry that finds the mark and after a refusal
 /// that left the instance as it was, so an interrupted operation never leaves a client's server off for good.
 /// </summary>
@@ -25,12 +25,19 @@ internal sealed class LinodeMaintenanceOperations
     private readonly ILogger _logger;
 
     /// <summary>
+    /// The marks of the instances: suspended, and running before a power off.
+    /// </summary>
+    private readonly ILinodeMarks _marks;
+
+    /// <summary>
     /// Initializes the operations.
     /// </summary>
     /// <param name="logger">Structured logger.</param>
-    public LinodeMaintenanceOperations(ILogger logger)
+    /// <param name="marks">The marks of the instances.</param>
+    public LinodeMaintenanceOperations(ILogger logger, ILinodeMarks marks)
     {
         _logger = logger;
+        _marks = marks;
     }
 
     /// <summary>
@@ -59,13 +66,14 @@ internal sealed class LinodeMaintenanceOperations
         }
 
         var instance = loaded.Value;
-        if (instance.IsSuspended)
+        if (await _marks.IsSetAsync(instance.Id, LinodeMark.Suspended, ct))
         {
             return LinodeInstanceAccess.Suspended();
         }
 
         var onPlan = instance.PlanId == context.Package.Name;
-        if (onPlan && !instance.IsAwaitingPowerOn)
+        var awaitingPowerOn = await _marks.IsSetAsync(instance.Id, LinodeMark.WasRunning, ct);
+        if (onPlan && !awaitingPowerOn)
         {
             LinodeInstanceAccess.RequireSettled(instance);
             return PanelActionResult.AlreadyDone();
@@ -79,13 +87,13 @@ internal sealed class LinodeMaintenanceOperations
         LinodeInstanceAccess.RequireSettled(instance);
         if (!onPlan)
         {
-            var moved = await MoveAsync(api, instance, context.Package.Name, ct);
+            var moved = await MoveAsync(api, instance, awaitingPowerOn, context.Package.Name, ct);
             if (moved is not null)
             {
                 return moved;
             }
         }
-        else if (await LinodeRunningMark.RestoreAsync(api, instance.Id, ct) is { } notRestored)
+        else if (await LinodeRunningMark.RestoreAsync(api, _marks, instance.Id, ct) is { } notRestored)
         {
             return LinodeInstanceAccess.ActionFor(notRestored);
         }
@@ -128,7 +136,7 @@ internal sealed class LinodeMaintenanceOperations
         }
 
         var instance = loaded.Value;
-        if (instance.IsSuspended)
+        if (await _marks.IsSetAsync(instance.Id, LinodeMark.Suspended, ct))
         {
             return LinodeInstanceAccess.Suspended<VirtualServerRootPassword>();
         }
@@ -191,31 +199,33 @@ internal sealed class LinodeMaintenanceOperations
     /// </summary>
     /// <param name="api">The client of the account.</param>
     /// <param name="instance">The instance as it was read.</param>
+    /// <param name="awaitingPowerOn">Whether the instance already carries the mark of a power off.</param>
     /// <param name="plan">The id of the plan.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
     /// The refusal of the first step that was refused, or <see langword="null"/> when the move is done.
     /// </returns>
-    private static async Task<PanelActionResult?> MoveAsync(
+    private async Task<PanelActionResult?> MoveAsync(
         ILinodeApi api,
         LinodeInstance instance,
+        bool awaitingPowerOn,
         string plan,
         CancellationToken ct)
     {
-        if (instance.IsRunning && !instance.IsAwaitingPowerOn
-            && await LinodeRunningMark.SetAsync(api, instance, ct) is { } notMarked)
+        if (instance.IsRunning && !awaitingPowerOn)
         {
-            return LinodeInstanceAccess.ActionFor(notMarked);
+            await LinodeRunningMark.SetAsync(_marks, instance.Id, ct);
+            awaitingPowerOn = true;
         }
 
-        var moved = await api.ResizeAsync(instance.Id, plan, ct);
+        var moved = await api.ResizeAsync(instance.Id, plan, awaitingPowerOn, ct);
         if (moved.Failure is { } notMoved)
         {
-            _ = await LinodeRunningMark.RestoreAsync(api, instance.Id, ct);
+            _ = await LinodeRunningMark.RestoreAsync(api, _marks, instance.Id, ct);
             return LinodeInstanceAccess.ActionFor(notMoved);
         }
 
-        return await LinodeRunningMark.RestoreAsync(api, instance.Id, ct) is { } notRestored
+        return await LinodeRunningMark.RestoreAsync(api, _marks, instance.Id, ct) is { } notRestored
             ? LinodeInstanceAccess.ActionFor(notRestored)
             : null;
     }
@@ -236,7 +246,7 @@ internal sealed class LinodeMaintenanceOperations
     /// <exception cref="LinodeApiException">
     /// A step answered something that leaves the outcome unknown, or the instance is changing state.
     /// </exception>
-    private static async Task<LinodeFailure?> SetPasswordAsync(
+    private async Task<LinodeFailure?> SetPasswordAsync(
         ILinodeApi api,
         LinodeInstance instance,
         LinodeRootPassword password,
@@ -261,7 +271,7 @@ internal sealed class LinodeMaintenanceOperations
         // The restore is outside the try, so one that throws is not tried a second time. Its failure comes before a
         // refusal of the reset: the refusal is final and the host does not retry, so a failed boot would otherwise
         // leave the instance off and marked for good.
-        return await LinodeRunningMark.RestoreAsync(api, instance.Id, ct) ?? refusal;
+        return await LinodeRunningMark.RestoreAsync(api, _marks, instance.Id, ct) ?? refusal;
     }
 
     /// <summary>
@@ -273,11 +283,11 @@ internal sealed class LinodeMaintenanceOperations
     /// <param name="id">The platform's id of the instance.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A task that completes when the try is over.</returns>
-    private static async Task TryRestoreAsync(ILinodeApi api, long id, CancellationToken ct)
+    private async Task TryRestoreAsync(ILinodeApi api, long id, CancellationToken ct)
     {
         try
         {
-            _ = await LinodeRunningMark.RestoreAsync(api, id, ct);
+            _ = await LinodeRunningMark.RestoreAsync(api, _marks, id, ct);
         }
         catch (LinodeApiException)
         {
@@ -287,7 +297,7 @@ internal sealed class LinodeMaintenanceOperations
 
     /// <summary>
     /// Marks a running instance and shuts it down. A refusal of the shutdown leaves the instance running, so the mark
-    /// is taken off again before the refusal is answered.
+    /// is cleared again before the refusal is answered.
     /// </summary>
     /// <param name="api">The client of the account.</param>
     /// <param name="instance">The running instance as it was read.</param>
@@ -295,20 +305,16 @@ internal sealed class LinodeMaintenanceOperations
     /// <returns>
     /// The failure of the first step that was refused, or <see langword="null"/> when the instance is off.
     /// </returns>
-    private static async Task<LinodeFailure?> PowerOffAsync(
+    private async Task<LinodeFailure?> PowerOffAsync(
         ILinodeApi api,
         LinodeInstance instance,
         CancellationToken ct)
     {
-        if (!instance.IsAwaitingPowerOn && await LinodeRunningMark.SetAsync(api, instance, ct) is { } notMarked)
-        {
-            return notMarked;
-        }
-
+        await LinodeRunningMark.SetAsync(_marks, instance.Id, ct);
         var stopped = await api.ShutdownAsync(instance.Id, ct);
         if (stopped.Failure is { } notStopped)
         {
-            _ = await LinodeRunningMark.RestoreAsync(api, instance.Id, ct);
+            _ = await LinodeRunningMark.RestoreAsync(api, _marks, instance.Id, ct);
             return notStopped;
         }
 

@@ -2,11 +2,13 @@ using Hostpanel.Sdk.Base;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Provisioning;
 using Hostpanel.Sdk.Plugins.Results;
+using Hostpanel.Sdk.Plugins.Store;
 using Hostpanel.Sdk.Plugins.VirtualServers;
 using Innovayse.Hostpanel.Plugins.Linode.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.Linode.Domain;
 using Innovayse.Hostpanel.Plugins.Linode.Infrastructure;
 using Innovayse.Hostpanel.Plugins.Linode.Infrastructure.Configuration;
+using Innovayse.Hostpanel.Plugins.Linode.Infrastructure.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -18,7 +20,9 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Application;
 /// record, whose API token is a Linode personal access token, and the plugin keeps no state between calls. The
 /// provisioning reference of a virtual server is its Linode id. A create is keyed on the label the host chose and
 /// stored before the first call, together with a tag that records the service, so a repeated create finds the
-/// instance and answers <see cref="PanelOperationOutcome.AlreadyApplied"/>.
+/// instance and answers <see cref="PanelOperationOutcome.AlreadyApplied"/>. What the plugin remembers about an
+/// instance besides that (that the host suspended it, that a plan change or a password reset has it powered off) is
+/// kept in the host's plugin store, never in the instance's tags.
 /// </summary>
 /// <remarks>
 /// Linode bills an instance until it is deleted, so a terminate deletes the instance for good. Every change waits for
@@ -77,11 +81,13 @@ public sealed class LinodeProvisioningProvider : ProvisioningProviderBase, IVirt
     /// </param>
     /// <param name="logger">Structured logger.</param>
     /// <param name="transport">The host's transport, which creates the client every request is sent on.</param>
+    /// <param name="store">The host's plugin-wide store, where the marks of the instances are kept.</param>
     public LinodeProvisioningProvider(
         IConfiguration configuration,
         ILogger<LinodeProvisioningProvider> logger,
-        IPanelTransport transport)
-        : this(configuration, logger, transport, TimeProvider.System)
+        IPanelTransport transport,
+        IPluginStore store)
+        : this(configuration, logger, transport, store, TimeProvider.System)
     {
     }
 
@@ -91,20 +97,23 @@ public sealed class LinodeProvisioningProvider : ProvisioningProviderBase, IVirt
     /// <param name="configuration">The configuration the host composed for this plugin.</param>
     /// <param name="logger">Structured logger.</param>
     /// <param name="transport">The host's transport.</param>
+    /// <param name="store">The host's plugin-wide store.</param>
     /// <param name="time">The clock the waits and the usage figures are measured on.</param>
     internal LinodeProvisioningProvider(
         IConfiguration configuration,
         ILogger<LinodeProvisioningProvider> logger,
         IPanelTransport transport,
+        IPluginStore store,
         TimeProvider time)
         : base(PluginId, configuration, logger)
     {
         _transport = transport;
         _time = time;
-        _power = new LinodePowerOperations(logger);
-        _lifecycle = new LinodeLifecycleOperations(logger);
-        _maintenance = new LinodeMaintenanceOperations(logger);
-        _reads = new LinodeReadOperations(time);
+        var marks = new LinodeMarkStore(store);
+        _power = new LinodePowerOperations(logger, marks);
+        _lifecycle = new LinodeLifecycleOperations(logger, marks);
+        _maintenance = new LinodeMaintenanceOperations(logger, marks);
+        _reads = new LinodeReadOperations(time, marks);
     }
 
     /// <inheritdoc/>

@@ -448,7 +448,8 @@ internal sealed class FakeLinode : HttpMessageHandler
             ("GET", ["linode", "instances"]) => ListInstances(request),
             ("POST", ["linode", "instances"]) => CreateInstance(request),
             ("GET", ["linode", "instances", var id]) => WithInstance(id, ReadInstance),
-            ("PUT", ["linode", "instances", var id]) => WithInstance(id, instance => SetTags(instance, request)),
+            ("GET", ["linode", "instances", var id, "stats"]) => WithInstance(id, Stats),
+            ("GET", ["linode", "instances", var id, "transfer"]) => WithInstance(id, Transfer),
             ("DELETE", ["linode", "instances", var id]) => WithInstance(id, Delete),
             ("POST", ["linode", "instances", var id, var action]) =>
                 WithInstance(id, instance => RunAction(instance, action, request)),
@@ -555,19 +556,40 @@ internal sealed class FakeLinode : HttpMessageHandler
     }
 
     /// <summary>
-    /// Replaces the tags of an instance.
+    /// Answers the statistics of an instance: its processor samples, one pair of a time and a percent each, oldest
+    /// first.
     /// </summary>
     /// <param name="instance">The instance.</param>
-    /// <param name="request">The request.</param>
     /// <returns>The answer.</returns>
-    private HttpResponseMessage SetTags(FakeInstance instance, RecordedRequest request)
+    private static HttpResponseMessage Stats(FakeInstance instance)
     {
-        using var body = JsonDocument.Parse(request.Body);
-        instance.Tags = body.RootElement.GetProperty("tags")
-            .EnumerateArray()
-            .Select(tag => tag.GetString() ?? string.Empty)
+        var cpu = instance.CpuSamples
+            .Select((sample, index) => new[] { 1_700_000_000_000d + (index * 300_000d), sample })
             .ToList();
-        return Json(HttpStatusCode.OK, InstanceJson(instance, instance.Snapshot()));
+        return Json(
+            HttpStatusCode.OK,
+            new Dictionary<string, object?>
+            {
+                ["title"] = "sample",
+                ["data"] = new Dictionary<string, object?> { ["cpu"] = cpu },
+            });
+    }
+
+    /// <summary>
+    /// Answers the traffic of an instance this month.
+    /// </summary>
+    /// <param name="instance">The instance.</param>
+    /// <returns>The answer.</returns>
+    private static HttpResponseMessage Transfer(FakeInstance instance)
+    {
+        return Json(
+            HttpStatusCode.OK,
+            new Dictionary<string, object?>
+            {
+                ["used"] = instance.TransferUsedBytes,
+                ["quota"] = 1000,
+                ["billable"] = 0,
+            });
     }
 
     /// <summary>

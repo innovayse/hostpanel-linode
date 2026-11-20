@@ -21,18 +21,28 @@ internal sealed class LinodeReadOperations
     private readonly TimeProvider _time;
 
     /// <summary>
+    /// The marks of the instances, which say whether one is suspended.
+    /// </summary>
+    private readonly ILinodeMarks _marks;
+
+    /// <summary>
     /// Initializes the operations.
     /// </summary>
     /// <param name="time">The clock the usage figures are stamped with.</param>
-    public LinodeReadOperations(TimeProvider time)
+    /// <param name="marks">The marks of the instances.</param>
+    public LinodeReadOperations(TimeProvider time, ILinodeMarks marks)
     {
         _time = time;
+        _marks = marks;
     }
 
     /// <summary>
-    /// Reads the figures the platform reports for an instance: the power state, the memory and disk of the plan, and
-    /// the traffic the plan allows in a month. The plugin reads no processor load, no memory or disk in use and no
-    /// traffic used from the answer for one instance, so those figures are absent.
+    /// Reads the figures the platform reports for an instance: the power state, the processor load and the traffic used
+    /// this month (from the statistics and the traffic calls), and the memory and disk of the plan and the traffic the
+    /// plan allows in a month. The platform reports no memory or disk in use, so those figures are absent. The
+    /// processor load is the latest sample, as a share of the virtual processors of the plan. The statistics and the
+    /// traffic are asked only for a running instance that is not suspended, and a failed read of them leaves those
+    /// figures absent instead of failing the usage.
     /// </summary>
     /// <param name="api">The client of the account.</param>
     /// <param name="service">The service and its instance.</param>
@@ -53,15 +63,23 @@ internal sealed class LinodeReadOperations
         }
 
         var instance = loaded.Value;
+        var suspended = await _marks.IsSetAsync(instance.Id, LinodeMark.Suspended, ct);
+        var metrics = new LinodeMetrics(null, null);
+        if (!suspended && instance.IsRunning)
+        {
+            var read = await api.GetMetricsAsync(instance.Id, ct);
+            metrics = read.Failure is null ? read.Value : metrics;
+        }
+
         return ValueResult<VirtualServerUsage, PanelRefusalReason>.Done(
             new VirtualServerUsage(
-                instance.PowerState,
-                null,
+                instance.PowerStateWhen(suspended),
+                metrics.CpuPercent(instance.Vcpus),
                 null,
                 instance.MemoryBytes,
                 null,
                 instance.DiskBytes,
-                null,
+                metrics.TransferUsedBytes,
                 instance.BandwidthBytes,
                 _time.GetUtcNow()));
     }
@@ -165,14 +183,18 @@ internal sealed class LinodeReadOperations
             return PanelAccountListResult.Refused(LinodeErrors.ToRefusal(failure));
         }
 
-        var accounts = listed.Value.Items
-            .Select(instance => new PanelAccount(
+        var accounts = new List<PanelAccount>();
+        foreach (var instance in listed.Value.Items)
+        {
+            var suspended = await _marks.IsSetAsync(instance.Id, LinodeMark.Suspended, ct);
+            accounts.Add(new PanelAccount(
                 instance.Reference,
                 instance.Label,
-                instance.IsSuspended ? PanelAccountStatus.Suspended : PanelAccountStatus.Active,
+                suspended ? PanelAccountStatus.Suspended : PanelAccountStatus.Active,
                 instance.PlanId,
-                null))
-            .ToList();
+                null));
+        }
+
         return PanelAccountListResult.Page(accounts, listed.Value.NextCursor);
     }
 

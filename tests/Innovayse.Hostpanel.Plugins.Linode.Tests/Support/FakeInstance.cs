@@ -77,6 +77,17 @@ internal sealed class FakeInstance
     public bool? BackupsEnabled { get; set; }
 
     /// <summary>
+    /// Gets or sets the processor samples the statistics call answers, in percent of one virtual processor, oldest
+    /// first.
+    /// </summary>
+    public List<double> CpuSamples { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the traffic the traffic call reports as used this month, in bytes.
+    /// </summary>
+    public long TransferUsedBytes { get; set; }
+
+    /// <summary>
     /// Gets or sets how many reads still show <see cref="Shown"/> instead of the end state.
     /// </summary>
     public int Pending { get; set; }

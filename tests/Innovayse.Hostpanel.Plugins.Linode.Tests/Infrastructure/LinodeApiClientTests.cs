@@ -143,20 +143,50 @@ public sealed class LinodeApiClientTests
     }
 
     /// <summary>
-    /// A change carries its data as a JSON body, never in the address.
+    /// The live figures come from two reads, the statistics and the traffic, and the latest processor sample is kept.
     /// </summary>
     [Fact]
-    public async Task SetTags_SendsAPutWithTheTagsAsJson()
+    public async Task GetMetrics_ReadsTheStatisticsAndTheTraffic_KeepsTheLatestSample()
     {
         var instance = Cloud.AddInstance("web-0142");
+        instance.CpuSamples = [3.5, 12.25, 40];
+        instance.TransferUsedBytes = 5_000_000;
 
-        var result = await Client().SetTagsAsync(instance.Id, ["a", "b"], CancellationToken.None);
+        var result = await Client().GetMetricsAsync(instance.Id, CancellationToken.None);
 
-        var request = Assert.Single(Cloud.Requests);
         Assert.Null(result.Failure);
-        Assert.Equal(HttpMethod.Put, request.Method);
-        Assert.Equal("{\"tags\":[\"a\",\"b\"]}", request.Body);
-        Assert.Equal(string.Empty, request.RawQuery);
+        Assert.Equal(40d, result.Value.CpuSample);
+        Assert.Equal(5_000_000L, result.Value.TransferUsedBytes);
+        Assert.Equal(1, Cloud.Count(HttpMethod.Get, $"linode/instances/{instance.Id}/stats"));
+        Assert.Equal(1, Cloud.Count(HttpMethod.Get, $"linode/instances/{instance.Id}/transfer"));
+    }
+
+    /// <summary>
+    /// An instance with no processor sample yet has no processor figure, and the traffic is still read.
+    /// </summary>
+    [Fact]
+    public async Task GetMetrics_NoSampleYet_HasNoProcessorFigure()
+    {
+        var instance = Cloud.AddInstance("web-0142");
+        instance.TransferUsedBytes = 12;
+
+        var result = await Client().GetMetricsAsync(instance.Id, CancellationToken.None);
+
+        Assert.Null(result.Failure);
+        Assert.Null(result.Value.CpuSample);
+        Assert.Equal(12L, result.Value.TransferUsedBytes);
+    }
+
+    /// <summary>
+    /// An instance the account does not hold is a not found result, and the traffic is not asked for.
+    /// </summary>
+    [Fact]
+    public async Task GetMetrics_UnknownInstance_IsNotFound()
+    {
+        var result = await Client().GetMetricsAsync(999999, CancellationToken.None);
+
+        Assert.Equal(LinodeFailure.NotFound, result.Failure);
+        Assert.Equal(0, Cloud.Count(HttpMethod.Get, "linode/instances/999999/transfer"));
     }
 
     /// <summary>
@@ -707,7 +737,7 @@ public sealed class LinodeApiClientTests
     {
         var instance = Cloud.AddInstance("web-0142");
 
-        var result = await Client().ResizeAsync(instance.Id, "g6-standard-2", CancellationToken.None);
+        var result = await Client().ResizeAsync(instance.Id, "g6-standard-2", false, CancellationToken.None);
 
         Assert.Null(result.Failure);
         Assert.Equal("g6-standard-2", result.Value.PlanId);
@@ -726,7 +756,7 @@ public sealed class LinodeApiClientTests
         var instance = Cloud.AddInstance("web-0142");
         Cloud.ResizeLeadReads = 2;
 
-        var result = await Client().ResizeAsync(instance.Id, "g6-standard-2", CancellationToken.None);
+        var result = await Client().ResizeAsync(instance.Id, "g6-standard-2", false, CancellationToken.None);
 
         Assert.Null(result.Failure);
         Assert.Equal("g6-standard-2", result.Value.PlanId);
@@ -745,7 +775,7 @@ public sealed class LinodeApiClientTests
         Cloud.ResizeLeadReads = 1000;
 
         var thrown = await Assert.ThrowsAsync<LinodeApiException>(
-            () => Client().ResizeAsync(instance.Id, "g6-standard-2", CancellationToken.None));
+            () => Client().ResizeAsync(instance.Id, "g6-standard-2", false, CancellationToken.None));
 
         Assert.Equal(LinodeApiFailureKind.Unsettled, thrown.Kind);
         Assert.Contains("did not show the change", thrown.Message, StringComparison.Ordinal);
@@ -753,16 +783,15 @@ public sealed class LinodeApiClientTests
     }
 
     /// <summary>
-    /// An instance that carries the mark of a power off is settled only when the platform has booted it, and the client
-    /// sends no boot of its own.
+    /// An instance that ran before the move is settled only when the platform has booted it, and the client sends no
+    /// boot of its own.
     /// </summary>
     [Fact]
-    public async Task Resize_MarkedInstance_WaitsForThePlatformToBootIt()
+    public async Task Resize_InstanceThatRanBefore_WaitsForThePlatformToBootIt()
     {
         var instance = Cloud.AddInstance("web-0142");
-        instance.Tags.Add("hostpanel-was-running");
 
-        var result = await Client().ResizeAsync(instance.Id, "g6-standard-2", CancellationToken.None);
+        var result = await Client().ResizeAsync(instance.Id, "g6-standard-2", true, CancellationToken.None);
 
         Assert.Null(result.Failure);
         Assert.True(result.Value.IsRunning);
@@ -770,18 +799,17 @@ public sealed class LinodeApiClientTests
     }
 
     /// <summary>
-    /// A marked instance that the platform leaves off is thrown as unsettled, because the client does not boot it; the
-    /// retry of the operation does.
+    /// An instance that ran before the move and that the platform leaves off is thrown as unsettled, because the client
+    /// does not boot it; the retry of the operation does.
     /// </summary>
     [Fact]
-    public async Task Resize_MarkedInstanceThePlatformLeavesOff_ThrowsUnsettled()
+    public async Task Resize_InstanceThatRanBeforeAndThePlatformLeavesOff_ThrowsUnsettled()
     {
         var instance = Cloud.AddInstance("web-0142");
-        instance.Tags.Add("hostpanel-was-running");
         Cloud.ResizeBoots = false;
 
         var thrown = await Assert.ThrowsAsync<LinodeApiException>(
-            () => Client().ResizeAsync(instance.Id, "g6-standard-2", CancellationToken.None));
+            () => Client().ResizeAsync(instance.Id, "g6-standard-2", true, CancellationToken.None));
 
         Assert.Equal(LinodeApiFailureKind.Unsettled, thrown.Kind);
         Assert.Equal(0, Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));

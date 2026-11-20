@@ -10,14 +10,25 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Tests.Domain;
 public sealed class LinodeInstanceTests
 {
     /// <summary>
-    /// Builds an instance with a status and tags.
+    /// Builds an instance with a status.
     /// </summary>
     /// <param name="status">The status.</param>
-    /// <param name="tags">The tags.</param>
     /// <returns>The instance.</returns>
-    private static LinodeInstance Instance(LinodeInstanceStatus status, params string[] tags)
+    private static LinodeInstance Instance(LinodeInstanceStatus status)
     {
-        return new LinodeInstance(7, "web-0142", status, "g6-nanode-1", "us-east", tags, null, null, null, null, null);
+        return new LinodeInstance(
+            7,
+            "web-0142",
+            status,
+            "g6-nanode-1",
+            "us-east",
+            [],
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
     }
 
     /// <summary>
@@ -38,30 +49,6 @@ public sealed class LinodeInstanceTests
     public void IsSettled_DependsOnTheStatus(LinodeInstanceStatus status, bool settled)
     {
         Assert.Equal(settled, Instance(status).IsSettled);
-    }
-
-    /// <summary>
-    /// An instance that carries the mark of a power off is back in its state only when it runs; an unmarked one is
-    /// back as soon as it is settled.
-    /// </summary>
-    /// <param name="status">The status.</param>
-    /// <param name="marked">Whether the instance carries the mark.</param>
-    /// <param name="expected">Whether the instance is back in its state.</param>
-    [Theory]
-    [InlineData(LinodeInstanceStatus.Running, true, true)]
-    [InlineData(LinodeInstanceStatus.Offline, true, false)]
-    [InlineData(LinodeInstanceStatus.Booting, true, false)]
-    [InlineData(LinodeInstanceStatus.Running, false, true)]
-    [InlineData(LinodeInstanceStatus.Offline, false, true)]
-    [InlineData(LinodeInstanceStatus.Migrating, false, false)]
-    public void IsBackInItsState_DependsOnTheStatusAndTheMark(
-        LinodeInstanceStatus status,
-        bool marked,
-        bool expected)
-    {
-        var instance = marked ? Instance(status, "hostpanel-was-running") : Instance(status);
-
-        Assert.Equal(expected, instance.IsBackInItsState);
     }
 
     /// <summary>
@@ -87,19 +74,18 @@ public sealed class LinodeInstanceTests
     [InlineData(LinodeInstanceStatus.Unknown, null)]
     public void PowerState_FollowsTheStatus(LinodeInstanceStatus status, VirtualServerPowerState? expected)
     {
-        Assert.Equal(expected, Instance(status).PowerState);
+        Assert.Equal(expected, Instance(status).PowerStateWhen(false));
     }
 
     /// <summary>
-    /// The suspended tag wins over the status.
+    /// The suspended mark wins over the status.
     /// </summary>
     [Fact]
-    public void PowerState_SuspendedTag_Wins()
+    public void PowerState_Suspended_Wins()
     {
-        var instance = Instance(LinodeInstanceStatus.Running, LinodeTags.Suspended);
+        var instance = Instance(LinodeInstanceStatus.Running);
 
-        Assert.True(instance.IsSuspended);
-        Assert.Equal(VirtualServerPowerState.Suspended, instance.PowerState);
+        Assert.Equal(VirtualServerPowerState.Suspended, instance.PowerStateWhen(true));
     }
 
     /// <summary>
@@ -110,18 +96,17 @@ public sealed class LinodeInstanceTests
     {
         var instance = Instance((LinodeInstanceStatus)99);
 
-        Assert.Throws<InvalidOperationException>(() => instance.PowerState);
+        Assert.Throws<InvalidOperationException>(() => instance.PowerStateWhen(false));
     }
 
     /// <summary>
-    /// The running mark and the reference are read from the instance.
+    /// The power flags and the reference are read from the instance.
     /// </summary>
     [Fact]
-    public void Properties_ReadTheMarkAndTheReference()
+    public void Properties_ReadTheStatusAndTheReference()
     {
-        var instance = Instance(LinodeInstanceStatus.Offline, LinodeTags.WasRunning);
+        var instance = Instance(LinodeInstanceStatus.Offline);
 
-        Assert.True(instance.IsAwaitingPowerOn);
         Assert.True(instance.IsPoweredOff);
         Assert.False(instance.IsRunning);
         Assert.Equal("7", instance.Reference);

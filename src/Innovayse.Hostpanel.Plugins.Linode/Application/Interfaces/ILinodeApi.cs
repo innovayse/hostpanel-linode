@@ -21,6 +21,14 @@ public interface ILinodeApi
     Task<LinodeResult<LinodeInstance>> GetInstanceAsync(long id, CancellationToken ct);
 
     /// <summary>
+    /// Reads the live figures of an instance: the latest processor sample and the traffic used this month.
+    /// </summary>
+    /// <param name="id">The platform's id of the instance.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The figures, or <c>NotFound</c> when the account holds no instance under the id.</returns>
+    Task<LinodeResult<LinodeMetrics>> GetMetricsAsync(long id, CancellationToken ct);
+
+    /// <summary>
     /// Finds the instances that carry a label. The plugin does not rely on the platform keeping labels unique, so there
     /// can be several.
     /// </summary>
@@ -111,25 +119,17 @@ public interface ILinodeApi
     Task<LinodeResult> DeleteInstanceAsync(long id, CancellationToken ct);
 
     /// <summary>
-    /// Replaces all tags of an instance.
-    /// </summary>
-    /// <param name="id">The platform's id of the instance.</param>
-    /// <param name="tags">Every tag the instance is to carry afterwards.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Success, or the refusal.</returns>
-    Task<LinodeResult> SetTagsAsync(long id, IReadOnlyList<string> tags, CancellationToken ct);
-
-    /// <summary>
     /// Moves an instance to another plan and waits until it has settled on it. The platform powers an instance that
-    /// ran before back on once it is moved, and the wait takes that as part of the move: an instance that carries the
-    /// mark of a power off is not settled until it runs. The platform can show the new plan while the instance still
-    /// runs, so the move counts as over only after the instance has been seen in a state in between.
+    /// ran before back on once it is moved, and the wait takes that as part of the move: an instance that ran before is
+    /// not settled until it runs. The platform can show the new plan while the instance still runs, so the move counts
+    /// as over only after the instance has been seen in a state in between.
     /// </summary>
     /// <param name="id">The platform's id of the instance.</param>
     /// <param name="planId">The id of the plan.</param>
+    /// <param name="ranBefore">Whether the instance ran before the move, so it has to run again to count as settled.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The instance as it was when it settled on the plan, or the refusal.</returns>
-    Task<LinodeResult<LinodeInstance>> ResizeAsync(long id, string planId, CancellationToken ct);
+    Task<LinodeResult<LinodeInstance>> ResizeAsync(long id, string planId, bool ranBefore, CancellationToken ct);
 
     /// <summary>
     /// Rebuilds an instance from an image, erasing its disks, and waits until it is up.

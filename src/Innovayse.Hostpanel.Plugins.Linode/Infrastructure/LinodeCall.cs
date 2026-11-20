@@ -101,20 +101,6 @@ internal sealed record LinodeCall(
     }
 
     /// <summary>
-    /// Describes a call that changes members of something.
-    /// </summary>
-    /// <typeparam name="TBody">The Wire record that describes the body.</typeparam>
-    /// <param name="operation">The label of the call.</param>
-    /// <param name="path">The path below the version segment.</param>
-    /// <param name="body">The body.</param>
-    /// <returns>The call.</returns>
-    public static LinodeCall Put<TBody>(string operation, string path, TBody body)
-        where TBody : class
-    {
-        return new LinodeCall(HttpMethod.Put, operation, path, [], Serialize(body), null);
-    }
-
-    /// <summary>
     /// Describes a call that deletes something.
     /// </summary>
     /// <param name="operation">The label of the call.</param>

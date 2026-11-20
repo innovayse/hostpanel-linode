@@ -68,6 +68,16 @@ public static class LinodePaths
     public const string Password = "password";
 
     /// <summary>
+    /// The part of an instance path that names its statistics.
+    /// </summary>
+    public const string Stats = "stats";
+
+    /// <summary>
+    /// The part of an instance path that names its traffic of the month.
+    /// </summary>
+    public const string Transfer = "transfer";
+
+    /// <summary>
     /// Builds the path of one instance.
     /// </summary>
     /// <param name="id">The platform's id of the instance.</param>

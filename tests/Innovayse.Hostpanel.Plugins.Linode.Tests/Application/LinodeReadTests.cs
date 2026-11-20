@@ -2,6 +2,7 @@ using System.Net;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Provisioning;
 using Hostpanel.Sdk.Plugins.VirtualServers;
+using Innovayse.Hostpanel.Plugins.Linode.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.Linode.Tests.Support;
 
 namespace Innovayse.Hostpanel.Plugins.Linode.Tests.Application;
@@ -17,13 +18,15 @@ public sealed class LinodeReadTests
     private ProviderHarness Harness { get; } = new();
 
     /// <summary>
-    /// The usage reports the power state, the memory and disk of the plan and the traffic the plan allows, in bytes,
-    /// stamped with the clock, and reports nothing the platform does not give.
+    /// The usage reports the power state, the processor load, the traffic used, the memory and disk of the plan and the
+    /// traffic the plan allows, in bytes, stamped with the clock, and reports nothing the platform does not give.
     /// </summary>
     [Fact]
     public async Task Usage_KnownInstance_ReportsWhatThePlatformGives()
     {
         var instance = Harness.Cloud.AddInstance("web-0142");
+        instance.CpuSamples = [10, 25.5];
+        instance.TransferUsedBytes = 7_340_032;
 
         var result = await Harness.Provider.GetServerUsageAsync(ProviderHarness.On(instance), CancellationToken.None);
 
@@ -33,11 +36,40 @@ public sealed class LinodeReadTests
         Assert.Equal(1024L * 1024 * 1024, usage.MemoryLimitBytes);
         Assert.Equal(25600L * 1024 * 1024, usage.DiskLimitBytes);
         Assert.Equal(1000L * 1024 * 1024 * 1024, usage.BandwidthLimitBytes);
-        Assert.Null(usage.CpuPercent);
+        Assert.Equal(25.5, usage.CpuPercent);
+        Assert.Equal(7_340_032L, usage.BandwidthUsedBytes);
         Assert.Null(usage.MemoryUsedBytes);
         Assert.Null(usage.DiskUsedBytes);
-        Assert.Null(usage.BandwidthUsedBytes);
         Assert.Equal(ProviderHarness.Now, usage.ReadAt);
+    }
+
+    /// <summary>
+    /// The processor load is a share of the virtual processors of the plan, so a sample above 100 on a plan with two
+    /// of them is halved, and a sample that is above what the plan has is cut off at 100.
+    /// </summary>
+    [Fact]
+    public async Task Usage_PlanWithTwoProcessors_DividesTheSampleByTheirNumber()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142", plan: "g6-standard-4");
+        instance.CpuSamples = [150];
+
+        var result = await Harness.Provider.GetServerUsageAsync(ProviderHarness.On(instance), CancellationToken.None);
+
+        Assert.Equal(75d, result.Value!.CpuPercent);
+    }
+
+    /// <summary>
+    /// An instance without a processor sample yet reports no processor load, and the rest of the figures are read.
+    /// </summary>
+    [Fact]
+    public async Task Usage_NoProcessorSampleYet_ReportsNoProcessorLoad()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142");
+
+        var result = await Harness.Provider.GetServerUsageAsync(ProviderHarness.On(instance), CancellationToken.None);
+
+        Assert.Null(result.Value!.CpuPercent);
+        Assert.Equal(0L, result.Value.BandwidthUsedBytes);
     }
 
     /// <summary>
@@ -47,11 +79,66 @@ public sealed class LinodeReadTests
     public async Task Usage_SuspendedInstance_ShowsSuspended()
     {
         var instance = Harness.Cloud.AddInstance("web-0142", "offline");
-        instance.Tags.Add("hostpanel-suspended");
+        await Harness.MarkAsync(instance, LinodeMark.Suspended);
 
         var result = await Harness.Provider.GetServerUsageAsync(ProviderHarness.On(instance), CancellationToken.None);
 
         Assert.Equal(VirtualServerPowerState.Suspended, result.Value!.State);
+    }
+
+    /// <summary>
+    /// The statistics and the traffic are asked only for a running instance that is not suspended, so the usage of a
+    /// suspended or a stopped instance sends neither call.
+    /// </summary>
+    /// <param name="status">The status of the instance.</param>
+    /// <param name="suspended">Whether the instance carries the suspended mark.</param>
+    [Theory]
+    [InlineData("offline", false)]
+    [InlineData("running", true)]
+    public async Task Usage_StoppedOrSuspendedInstance_AsksNoStatistics(string status, bool suspended)
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142", status);
+        if (suspended)
+        {
+            await Harness.MarkAsync(instance, LinodeMark.Suspended);
+        }
+
+        var result = await Harness.Provider.GetServerUsageAsync(ProviderHarness.On(instance), CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
+        Assert.Null(result.Value!.CpuPercent);
+        Assert.Null(result.Value.BandwidthUsedBytes);
+        Assert.DoesNotContain(
+            Harness.Cloud.Requests,
+            request => request.Path.EndsWith("/stats", StringComparison.Ordinal)
+                || request.Path.EndsWith("/transfer", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A refused read of the statistics or of the traffic leaves those figures out and does not fail the usage: the
+    /// power state and the figures of the plan are still reported.
+    /// </summary>
+    /// <param name="failing">The last path segment of the call the platform refuses.</param>
+    [Theory]
+    [InlineData("stats")]
+    [InlineData("transfer")]
+    public async Task Usage_StatisticsRefused_ReportsNoFiguresInsteadOfFailing(string failing)
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142");
+        instance.CpuSamples = [10, 25.5];
+        instance.TransferUsedBytes = 7_340_032;
+        Harness.Cloud.Override = request => request.Path.EndsWith("/" + failing, StringComparison.Ordinal)
+            ? FakeLinode.Error(HttpStatusCode.NotFound)
+            : null;
+
+        var result = await Harness.Provider.GetServerUsageAsync(ProviderHarness.On(instance), CancellationToken.None);
+
+        var usage = result.Value!;
+        Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
+        Assert.Equal(VirtualServerPowerState.Running, usage.State);
+        Assert.Equal(1024L * 1024 * 1024, usage.MemoryLimitBytes);
+        Assert.Null(usage.CpuPercent);
+        Assert.Null(usage.BandwidthUsedBytes);
     }
 
     /// <summary>
@@ -202,7 +289,7 @@ public sealed class LinodeReadTests
     public async Task ListServers_FirstPage_ListsInstancesWithTheCursorOfTheNext()
     {
         var first = Harness.Cloud.AddInstance("web-0142");
-        Harness.Cloud.AddInstance("web-0143", "offline").Tags.Add("hostpanel-suspended");
+        await Harness.MarkAsync(Harness.Cloud.AddInstance("web-0143", "offline"), LinodeMark.Suspended);
         Harness.Cloud.PageLimit = 1;
         var server = ProviderHarness.Server();
 

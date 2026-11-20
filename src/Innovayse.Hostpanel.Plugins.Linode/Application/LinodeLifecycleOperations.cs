@@ -26,12 +26,19 @@ internal sealed class LinodeLifecycleOperations
     private readonly ILogger _logger;
 
     /// <summary>
+    /// The marks of the instances; a rebuild is refused for a suspended one and a deleted one loses its marks.
+    /// </summary>
+    private readonly ILinodeMarks _marks;
+
+    /// <summary>
     /// Initializes the operations.
     /// </summary>
     /// <param name="logger">Structured logger.</param>
-    public LinodeLifecycleOperations(ILogger logger)
+    /// <param name="marks">The marks of the instances.</param>
+    public LinodeLifecycleOperations(ILogger logger, ILinodeMarks marks)
     {
         _logger = logger;
+        _marks = marks;
     }
 
     /// <summary>
@@ -160,11 +167,16 @@ internal sealed class LinodeLifecycleOperations
         var deleted = await api.DeleteInstanceAsync(id, ct);
         if (deleted.Failure is { } failure)
         {
-            return failure == LinodeFailure.NotFound
-                ? PanelActionResult.AlreadyDone()
-                : PanelActionResult.Refused(LinodeErrors.ToRefusal(failure));
+            if (failure != LinodeFailure.NotFound)
+            {
+                return PanelActionResult.Refused(LinodeErrors.ToRefusal(failure));
+            }
+
+            await _marks.ClearAsync(id, ct);
+            return PanelActionResult.AlreadyDone();
         }
 
+        await _marks.ClearAsync(id, ct);
         _logger.LogInformation("Linode instance of service {ServiceId} deleted.", service.ServiceId);
         return PanelActionResult.Done();
     }
@@ -194,7 +206,7 @@ internal sealed class LinodeLifecycleOperations
         }
 
         var instance = loaded.Value;
-        if (instance.IsSuspended)
+        if (await _marks.IsSetAsync(instance.Id, LinodeMark.Suspended, ct))
         {
             return LinodeInstanceAccess.Suspended<VirtualServerRootPassword>();
         }

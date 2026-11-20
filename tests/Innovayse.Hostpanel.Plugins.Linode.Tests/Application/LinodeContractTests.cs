@@ -1,6 +1,7 @@
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Provisioning;
 using Hostpanel.Sdk.Plugins.VirtualServers;
+using Innovayse.Hostpanel.Plugins.Linode.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.Linode.Tests.Support;
 
 namespace Innovayse.Hostpanel.Plugins.Linode.Tests.Application;
@@ -88,7 +89,7 @@ public sealed class LinodeContractTests
             CancellationToken.None);
 
         Assert.Equal(PanelOperationOutcome.Succeeded, first.Outcome);
-        Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Put, $"linode/instances/{instance.Id}"));
+        Assert.True(await Harness.IsMarkedAsync(instance, LinodeMark.Suspended));
         Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/shutdown"));
     }
 
@@ -99,7 +100,7 @@ public sealed class LinodeContractTests
     public async Task Unsuspend_Repeated_UnsuspendsOnce()
     {
         var instance = Harness.Cloud.AddInstance("web-0142", "offline");
-        instance.Tags.Add("hostpanel-suspended");
+        await Harness.MarkAsync(instance, LinodeMark.Suspended);
 
         var first = await VirtualServerContract.AssertUnsuspendIsIdempotentAsync(
             Harness.Provider,
@@ -108,7 +109,7 @@ public sealed class LinodeContractTests
             CancellationToken.None);
 
         Assert.Equal(PanelOperationOutcome.Succeeded, first.Outcome);
-        Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Put, $"linode/instances/{instance.Id}"));
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.Suspended));
     }
 
     /// <summary>
@@ -152,7 +153,7 @@ public sealed class LinodeContractTests
         Assert.Equal(PanelOperationOutcome.Succeeded, first.Outcome);
         Assert.Equal("g6-standard-2", instance.Plan);
         Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/resize"));
-        Assert.DoesNotContain("hostpanel-was-running", instance.Tags);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
     }
 
     /// <summary>
@@ -192,7 +193,7 @@ public sealed class LinodeContractTests
     public async Task Start_SuspendedServer_IsRefusedWithAccessDenied()
     {
         var instance = Harness.Cloud.AddInstance("web-0142", "offline");
-        instance.Tags.Add("hostpanel-suspended");
+        await Harness.MarkAsync(instance, LinodeMark.Suspended);
 
         await VirtualServerContract.AssertSuspendedServerIsNotStartedAsync(
             Harness.Provider,

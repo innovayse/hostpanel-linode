@@ -6,6 +6,32 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Usage no longer fails as a whole when the statistics or the traffic call of the platform fails. Those two calls are
+  made only for a running instance that is not suspended, and a failed call leaves the processor load and the traffic
+  figure out while the rest of the usage is still answered.
+
+## [1.1.0] - 2026-11-20
+
+### Added
+
+- Usage now reports the processor load and the traffic used this month. They come from
+  `GET /linode/instances/{id}/stats` (the latest processor sample, as a share of the virtual processors of the plan) and
+  `GET /linode/instances/{id}/transfer`. The figures in use of memory and disk are still absent, because the platform
+  reports none.
+
+### Changed
+
+- The suspended mark and the was running mark of an instance are kept in the host's plugin store, no longer in the tags
+  of the instance, because Linode replaces all tags in one write and a tag written by someone else could be lost. The
+  only tag the plugin writes is `hostpanel-service-<service id>`, once, when it creates the instance, and it is never
+  rewritten. The plugin takes the plugin store in its constructor. An instance that an earlier version marked with a
+  `hostpanel-suspended` or `hostpanel-was-running` tag is not recognised as marked any more; no host called the plugin
+  before this release. A terminate clears the marks of the deleted instance.
+- The plugin is built on `Hostpanel.Sdk` 3.10.0, pinned as `[3.10.0]`. `minHostVersion` is unchanged, because the plugin
+  uses no member that is new since 3.7.0.
+
 ## [1.0.1] - 2026-11-12
 
 ### Changed
