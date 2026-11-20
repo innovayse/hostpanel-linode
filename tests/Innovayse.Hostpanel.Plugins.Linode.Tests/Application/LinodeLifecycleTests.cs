@@ -67,6 +67,25 @@ public sealed class LinodeLifecycleTests
     }
 
     /// <summary>
+    /// A terminate clears the marks of the deleted instance, so the plugin store holds nothing of it.
+    /// </summary>
+    [Fact]
+    public async Task Terminate_MarkedInstance_ClearsItsMarks()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142", "offline");
+        await Harness.MarkAsync(instance, LinodeMark.Suspended);
+        await Harness.MarkAsync(instance, LinodeMark.WasRunning);
+
+        var result = await Harness.Provider.TerminateServerAsync(
+            Terminate(ProviderHarness.Reference(instance)),
+            CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.Suspended));
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
+    }
+
+    /// <summary>
     /// An instance the platform itself answers is not there is already terminated.
     /// </summary>
     [Fact]
@@ -248,7 +267,7 @@ public sealed class LinodeLifecycleTests
     public async Task Rebuild_SuspendedInstance_IsRefusedWithAccessDenied()
     {
         var instance = Harness.Cloud.AddInstance("web-0142", "offline");
-        instance.Tags.Add("hostpanel-suspended");
+        await Harness.MarkAsync(instance, LinodeMark.Suspended);
 
         var result = await Harness.Provider.RebuildServerAsync(
             Rebuild(instance, "linode/debian12"),

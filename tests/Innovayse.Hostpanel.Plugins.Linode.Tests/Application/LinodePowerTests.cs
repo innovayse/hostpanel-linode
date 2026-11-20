@@ -67,7 +67,7 @@ public sealed class LinodePowerTests
     public async Task Start_SuspendedInstance_IsRefusedWithAccessDenied()
     {
         var instance = Harness.Cloud.AddInstance("web-0142", "offline");
-        instance.Tags.Add("hostpanel-suspended");
+        await Harness.MarkAsync(instance, LinodeMark.Suspended);
 
         var result = await Harness.Provider.StartServerAsync(ProviderHarness.On(instance), CancellationToken.None);
 
@@ -213,7 +213,7 @@ public sealed class LinodePowerTests
     public async Task Reboot_SuspendedInstance_IsRefusedWithAccessDenied()
     {
         var instance = Harness.Cloud.AddInstance("web-0142", "offline");
-        instance.Tags.Add("hostpanel-suspended");
+        await Harness.MarkAsync(instance, LinodeMark.Suspended);
 
         var result = await Harness.Provider.RebootServerAsync(ProviderHarness.On(instance), CancellationToken.None);
 
@@ -221,11 +221,11 @@ public sealed class LinodePowerTests
     }
 
     /// <summary>
-    /// A suspension tags the instance first and shuts it down second, and keeps the tags it already had, so a client
-    /// cannot start it between the two steps.
+    /// A suspension marks the instance in the plugin store first and shuts it down second, and writes no tag, so a
+    /// client cannot start it between the two steps and no tag of the instance is replaced.
     /// </summary>
     [Fact]
-    public async Task Suspend_RunningInstance_TagsBeforeItShutsDownAndKeepsOtherTags()
+    public async Task Suspend_RunningInstance_MarksBeforeItShutsDownAndLeavesTheTagsAlone()
     {
         var instance = Harness.Cloud.AddInstance("web-0142");
         instance.Tags.Add("customer-tag");
@@ -234,33 +234,34 @@ public sealed class LinodePowerTests
 
         var changes = Harness.Cloud.Requests.Where(request => request.Method != HttpMethod.Get).ToList();
         Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
-        Assert.Equal(HttpMethod.Put, changes[0].Method);
-        Assert.Equal(HttpMethod.Post, changes[1].Method);
-        Assert.EndsWith("/shutdown", changes[1].Path, StringComparison.Ordinal);
-        Assert.Equal(new[] { "hostpanel-service-42", "customer-tag", "hostpanel-suspended" }, instance.Tags);
+        Assert.Single(changes);
+        Assert.EndsWith("/shutdown", changes[0].Path, StringComparison.Ordinal);
+        Assert.True(await Harness.IsMarkedAsync(instance, LinodeMark.Suspended));
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.Suspended));
+        Assert.Equal(new[] { "hostpanel-service-42", "customer-tag" }, instance.Tags);
         Assert.Equal("offline", instance.Status);
     }
 
     /// <summary>
-    /// An instance that is off is only tagged.
+    /// An instance that is off is only marked.
     /// </summary>
     [Fact]
-    public async Task Suspend_OfflineInstance_OnlyTags()
+    public async Task Suspend_OfflineInstance_OnlyMarks()
     {
         var instance = Harness.Cloud.AddInstance("web-0142", "offline");
 
         var result = await Harness.Provider.SuspendServerAsync(Suspend(instance), CancellationToken.None);
 
         Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
-        Assert.Contains("hostpanel-suspended", instance.Tags);
+        Assert.True(await Harness.IsMarkedAsync(instance, LinodeMark.Suspended));
         Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/shutdown"));
     }
 
     /// <summary>
-    /// A suspension whose shutdown failed leaves the tag in place, and the retry finishes it without tagging again.
+    /// A suspension whose shutdown failed leaves the mark in place, and the retry finishes the shutdown.
     /// </summary>
     [Fact]
-    public async Task Suspend_ShutdownFailsOnce_RetryFinishesWithoutTaggingAgain()
+    public async Task Suspend_ShutdownFailsOnce_RetryFinishesTheShutdown()
     {
         var instance = Harness.Cloud.AddInstance("web-0142");
         Harness.Cloud.Override = request => request.Path.EndsWith("/shutdown", StringComparison.Ordinal)
@@ -274,17 +275,17 @@ public sealed class LinodePowerTests
 
         Assert.Equal(PanelOperationOutcome.Succeeded, retry.Outcome);
         Assert.Equal("offline", instance.Status);
-        Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Put, $"linode/instances/{instance.Id}"));
+        Assert.True(await Harness.IsMarkedAsync(instance, LinodeMark.Suspended));
     }
 
     /// <summary>
-    /// Lifting a suspension removes the tag only, keeps the other tags, and does not boot the instance.
+    /// Lifting a suspension clears the mark only, leaves the tags alone, and does not boot the instance.
     /// </summary>
     [Fact]
-    public async Task Unsuspend_SuspendedInstance_RemovesTheTagAndLeavesItOff()
+    public async Task Unsuspend_SuspendedInstance_ClearsTheMarkAndLeavesItOff()
     {
         var instance = Harness.Cloud.AddInstance("web-0142", "offline");
-        instance.Tags.Add("hostpanel-suspended");
+        await Harness.MarkAsync(instance, LinodeMark.Suspended);
         instance.Tags.Add("customer-tag");
 
         var result = await Harness.Provider.UnsuspendServerAsync(ProviderHarness.On(instance), CancellationToken.None);
@@ -306,7 +307,6 @@ public sealed class LinodePowerTests
         var result = await Harness.Provider.UnsuspendServerAsync(ProviderHarness.On(instance), CancellationToken.None);
 
         Assert.Equal(PanelOperationOutcome.AlreadyApplied, result.Outcome);
-        Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Put, $"linode/instances/{instance.Id}"));
     }
 
     /// <summary>

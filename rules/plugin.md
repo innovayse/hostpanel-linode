@@ -20,6 +20,7 @@ src/Innovayse.Hostpanel.Plugins.Linode/
   Infrastructure/              everything that touches the outside world
     Configuration/             the endpoint and credentials, paths, query names, operation labels, polling and read limits
     Dtos/                      the platform's JSON shapes (the Wire records), mapped to Domain types before they leave
+    Storage/                   the marks of an instance (suspended, was running) in the host's plugin store
 tests/Innovayse.Hostpanel.Plugins.Linode.Tests/   mirrors src/, plus Architecture/ and Support/
 ```
 
@@ -51,9 +52,10 @@ creates the plugin and the plugin has to compose itself. `Architecture/LayerDepe
 - **The root password is sent, never returned.** Linode applies the password the host asks for (`root_pass`), so a create,
   a rebuild and a reset answer no generated password. A repeated create answers `AlreadyApplied` and does not touch the
   server, so it cannot say which password the first call set; the README names that.
-- **A power change that the platform does not undo is marked first.** A plan change and a root password reset write the
-  tag `hostpanel-was-running` before the server goes off, and start the server again and remove the tag on the retry and
-  after a clean refusal.
+- **A power change that the platform does not undo is marked first.** A plan change and a root password reset set the
+  was running mark in the plugin store before the server goes off, and start the server again and clear the mark on the
+  retry and after a clean refusal. The suspended mark lives there too. Marks are never kept in instance tags, because
+  Linode replaces all tags at once; the one tag the plugin writes is the service tag, at creation.
 - **Never log or report the API key or a root password, and never put one in an address.** The key travels only in the
   authorization header.
 - **Refusals, missing servers and unsupported operations are outcomes**, never exceptions. Throw only when the result is

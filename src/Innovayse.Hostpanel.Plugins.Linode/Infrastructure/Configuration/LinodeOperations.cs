@@ -22,6 +22,16 @@ public static class LinodeOperations
     public const string ListInstances = "list instances";
 
     /// <summary>
+    /// Reads the statistics of one instance.
+    /// </summary>
+    public const string GetStats = "get stats";
+
+    /// <summary>
+    /// Reads the traffic of one instance.
+    /// </summary>
+    public const string GetTransfer = "get transfer";
+
+    /// <summary>
     /// Reads the plans.
     /// </summary>
     public const string ListPlans = "list plans";
@@ -45,11 +55,6 @@ public static class LinodeOperations
     /// Deletes an instance.
     /// </summary>
     public const string DeleteInstance = "delete instance";
-
-    /// <summary>
-    /// Replaces the tags of an instance.
-    /// </summary>
-    public const string SetTags = "set tags";
 
     /// <summary>
     /// Powers an instance on.

@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace Innovayse.Hostpanel.Plugins.Linode.Infrastructure;
 
 /// <summary>
-/// Calls one Linode account over the client the host's transport provides. Reads are GET; every change is a POST, PUT
+/// Calls one Linode account over the client the host's transport provides. Reads are GET; every change is a POST
 /// or DELETE with a JSON body, so no secret is ever in an address. A call that starts a change returns only after the
 /// change has happened; a clear, final refusal is a failed result, and any other unexpected answer is thrown (see
 /// <see cref="LinodeSender"/> and <see cref="LinodeWaiter"/>).
@@ -70,6 +70,29 @@ internal sealed class LinodeApiClient : ILinodeApi
         return reply.Failure is { } failure
             ? LinodeResult<LinodeInstance>.Fail(failure)
             : LinodeResult<LinodeInstance>.Accept(LinodeWireMapper.ToInstance(reply.Value));
+    }
+
+    /// <inheritdoc/>
+    public async Task<LinodeResult<LinodeMetrics>> GetMetricsAsync(long id, CancellationToken ct)
+    {
+        var statsCall = LinodeCall.Get(
+            LinodeOperations.GetStats,
+            LinodePaths.InstanceAction(id, LinodePaths.Stats),
+            []);
+        var stats = await _sender.SendAsync<LinodeStatsWire>(statsCall, ct);
+        if (stats.Failure is { } statsFailure)
+        {
+            return LinodeResult<LinodeMetrics>.Fail(statsFailure);
+        }
+
+        var transferCall = LinodeCall.Get(
+            LinodeOperations.GetTransfer,
+            LinodePaths.InstanceAction(id, LinodePaths.Transfer),
+            []);
+        var transfer = await _sender.SendAsync<LinodeTransferWire>(transferCall, ct);
+        return transfer.Failure is { } transferFailure
+            ? LinodeResult<LinodeMetrics>.Fail(transferFailure)
+            : LinodeResult<LinodeMetrics>.Accept(LinodeWireMapper.ToMetrics(stats.Value, transfer.Value));
     }
 
     /// <inheritdoc/>
@@ -229,14 +252,11 @@ internal sealed class LinodeApiClient : ILinodeApi
     }
 
     /// <inheritdoc/>
-    public Task<LinodeResult> SetTagsAsync(long id, IReadOnlyList<string> tags, CancellationToken ct)
-    {
-        var call = LinodeCall.Put(LinodeOperations.SetTags, LinodePaths.Instance(id), new LinodeTagsWire(tags));
-        return _sender.SendAsync(call, ct);
-    }
-
-    /// <inheritdoc/>
-    public async Task<LinodeResult<LinodeInstance>> ResizeAsync(long id, string planId, CancellationToken ct)
+    public async Task<LinodeResult<LinodeInstance>> ResizeAsync(
+        long id,
+        string planId,
+        bool ranBefore,
+        CancellationToken ct)
     {
         var body = new LinodeResizeWire(planId, GrowDisks);
         var call = LinodeCall.Post(
@@ -255,7 +275,7 @@ internal sealed class LinodeApiClient : ILinodeApi
             id,
             call.Operation,
             instance => !instance.IsSettled,
-            instance => instance.PlanId == planId && instance.IsBackInItsState,
+            instance => instance.PlanId == planId && instance.IsSettled && (!ranBefore || instance.IsRunning),
             LinodePolling.ChangeWait,
             ct);
         return LinodeResult<LinodeInstance>.Accept(settled);

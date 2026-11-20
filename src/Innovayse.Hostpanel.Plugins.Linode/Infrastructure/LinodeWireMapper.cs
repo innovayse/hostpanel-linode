@@ -40,7 +40,21 @@ internal static class LinodeWireMapper
             LinodeAddresses.Ipv6From(wire.Ipv6),
             LinodeSizes.FromMegabytes(wire.Specs?.Memory),
             LinodeSizes.FromMegabytes(wire.Specs?.Disk),
-            LinodeSizes.FromGigabytes(wire.Specs?.Transfer));
+            LinodeSizes.FromGigabytes(wire.Specs?.Transfer),
+            wire.Specs?.Vcpus);
+    }
+
+    /// <summary>
+    /// Maps the statistics and the traffic of an instance. Only the latest processor sample is kept.
+    /// </summary>
+    /// <param name="stats">The statistics answer.</param>
+    /// <param name="transfer">The traffic answer.</param>
+    /// <returns>The figures; a figure the answers do not hold is <see langword="null"/>.</returns>
+    public static LinodeMetrics ToMetrics(LinodeStatsWire stats, LinodeTransferWire transfer)
+    {
+        var latest = stats.Data?.Cpu?.LastOrDefault(sample => sample is { Count: 2 });
+        var used = transfer.Used is >= 0 ? transfer.Used : null;
+        return new LinodeMetrics(latest?[1], used);
     }
 
     /// <summary>

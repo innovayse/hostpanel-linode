@@ -1,7 +1,10 @@
 using System.Globalization;
 using Hostpanel.Sdk.Plugins.Provisioning;
+using Hostpanel.Sdk.Plugins.Store;
 using Hostpanel.Sdk.Plugins.VirtualServers;
 using Innovayse.Hostpanel.Plugins.Linode.Application;
+using Innovayse.Hostpanel.Plugins.Linode.Domain;
+using Innovayse.Hostpanel.Plugins.Linode.Domain.Enums;
 using Microsoft.Extensions.Configuration;
 
 namespace Innovayse.Hostpanel.Plugins.Linode.Tests.Support;
@@ -54,6 +57,7 @@ internal sealed class ProviderHarness
         Transport = new FakePanelTransport(Cloud);
         Log = new RecordingLogger<LinodeProvisioningProvider>();
         Clock = new SteppingClock(Now);
+        Store = new InMemoryPluginStore();
         var settings = new Dictionary<string, string?>();
         if (region is not null)
         {
@@ -64,6 +68,7 @@ internal sealed class ProviderHarness
             new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),
             Log,
             Transport,
+            Store,
             Clock);
     }
 
@@ -81,6 +86,11 @@ internal sealed class ProviderHarness
     /// Gets the logger the provider writes to.
     /// </summary>
     public RecordingLogger<LinodeProvisioningProvider> Log { get; }
+
+    /// <summary>
+    /// Gets the plugin store the provider keeps its marks in.
+    /// </summary>
+    public InMemoryPluginStore Store { get; }
 
     /// <summary>
     /// Gets the clock, which counts the pauses and shows how long the plugin waited.
@@ -130,6 +140,28 @@ internal sealed class ProviderHarness
     public static PanelAccountContext OnUnknown()
     {
         return new PanelAccountContext(Server(), Service("999999"));
+    }
+
+    /// <summary>
+    /// Tells whether the provider has a mark set on an instance, by reading the store the way the provider does.
+    /// </summary>
+    /// <param name="instance">The instance.</param>
+    /// <param name="mark">The mark.</param>
+    /// <returns><see langword="true"/> when the mark is set.</returns>
+    public async Task<bool> IsMarkedAsync(FakeInstance instance, LinodeMark mark)
+    {
+        return await Store.GetAsync(LinodeMarkKeys.For(instance.Id, mark), CancellationToken.None) is not null;
+    }
+
+    /// <summary>
+    /// Sets a mark on an instance, as if the provider had set it earlier.
+    /// </summary>
+    /// <param name="instance">The instance.</param>
+    /// <param name="mark">The mark.</param>
+    /// <returns>A task that completes when the mark is in the store.</returns>
+    public Task MarkAsync(FakeInstance instance, LinodeMark mark)
+    {
+        return Store.SetAsync(LinodeMarkKeys.For(instance.Id, mark), LinodeMarkKeys.SetValue, CancellationToken.None);
     }
 
     /// <summary>

@@ -9,16 +9,11 @@ using Microsoft.Extensions.Logging;
 namespace Innovayse.Hostpanel.Plugins.Linode.Tests.Application;
 
 /// <summary>
-/// The plan change and the root password reset, which take a running instance off for a while: the mark is written
-/// first, and the running state is restored at the end, on a retry and after a refusal.
+/// The plan change and the root password reset, which take a running instance off for a while: the mark is set in
+/// the plugin store first, and the running state is restored at the end, on a retry and after a refusal.
 /// </summary>
 public sealed class LinodeMaintenanceTests
 {
-    /// <summary>
-    /// The tag the plugin writes before it powers an instance off.
-    /// </summary>
-    private const string Mark = "hostpanel-was-running";
-
     /// <summary>
     /// A password that is within the length limits and that the fake platform's strength check refuses; synthetic.
     /// </summary>
@@ -56,8 +51,8 @@ public sealed class LinodeMaintenanceTests
     }
 
     /// <summary>
-    /// A move of a running instance writes the mark first, resizes, and ends running with the mark taken off and the
-    /// other tags kept.
+    /// A move of a running instance sets the mark first, resizes, and ends running with the mark cleared and the tags of
+    /// the instance untouched: the plugin sends no tag write.
     /// </summary>
     [Fact]
     public async Task ChangePlan_RunningInstance_MarksFirstMovesAndRestoresTheState()
@@ -71,11 +66,11 @@ public sealed class LinodeMaintenanceTests
 
         var changes = Harness.Cloud.Requests.Where(request => request.Method != HttpMethod.Get).ToList();
         Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
-        Assert.Equal(HttpMethod.Put, changes[0].Method);
-        Assert.Contains(Mark, changes[0].Body, StringComparison.Ordinal);
-        Assert.EndsWith("/resize", changes[1].Path, StringComparison.Ordinal);
-        Assert.Contains("\"type\":\"g6-standard-4\"", changes[1].Body, StringComparison.Ordinal);
-        Assert.Contains("\"allow_auto_disk_resize\":true", changes[1].Body, StringComparison.Ordinal);
+        Assert.Single(changes);
+        Assert.EndsWith("/resize", changes[0].Path, StringComparison.Ordinal);
+        Assert.Contains("\"type\":\"g6-standard-4\"", changes[0].Body, StringComparison.Ordinal);
+        Assert.Contains("\"allow_auto_disk_resize\":true", changes[0].Body, StringComparison.Ordinal);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
         Assert.Equal("g6-standard-4", instance.Plan);
         Assert.Equal("running", instance.Status);
         Assert.Equal(new[] { "hostpanel-service-42", "customer-tag" }, instance.Tags);
@@ -96,7 +91,7 @@ public sealed class LinodeMaintenanceTests
         Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
         Assert.Equal("running", instance.Status);
         Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
-        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
     }
 
     /// <summary>
@@ -112,7 +107,7 @@ public sealed class LinodeMaintenanceTests
             () => Harness.Provider.ChangePlanAsync(ChangePlan(instance, "g6-standard-4"), CancellationToken.None));
         Assert.Equal(LinodeApiFailureKind.Unsettled, thrown.Kind);
         Assert.Equal("offline", instance.Status);
-        Assert.Contains(Mark, instance.Tags);
+        Assert.True(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
 
         var retry = await Harness.Provider.ChangePlanAsync(
             ChangePlan(instance, "g6-standard-4"),
@@ -121,7 +116,7 @@ public sealed class LinodeMaintenanceTests
         Assert.Equal(PanelOperationOutcome.Succeeded, retry.Outcome);
         Assert.Equal("running", instance.Status);
         Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
-        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
     }
 
     /// <summary>
@@ -142,7 +137,7 @@ public sealed class LinodeMaintenanceTests
         Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
         Assert.Equal("g6-standard-4", instance.Plan);
         Assert.Equal("running", instance.Status);
-        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
         Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
         Assert.Equal(Harness.Cloud.ResizeLeadReads + Harness.Cloud.ActionPolls, Harness.Clock.Pauses);
     }
@@ -161,7 +156,6 @@ public sealed class LinodeMaintenanceTests
 
         Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
         Assert.Equal("offline", instance.Status);
-        Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Put, $"linode/instances/{instance.Id}"));
         Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
     }
 
@@ -178,7 +172,7 @@ public sealed class LinodeMaintenanceTests
             : null;
         await Assert.ThrowsAsync<LinodeApiException>(
             () => Harness.Provider.ChangePlanAsync(ChangePlan(instance, "g6-standard-4"), CancellationToken.None));
-        Assert.Contains(Mark, instance.Tags);
+        Assert.True(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
         Harness.Cloud.Override = null;
 
         var retry = await Harness.Provider.ChangePlanAsync(
@@ -188,8 +182,7 @@ public sealed class LinodeMaintenanceTests
         Assert.Equal(PanelOperationOutcome.Succeeded, retry.Outcome);
         Assert.Equal("g6-standard-4", instance.Plan);
         Assert.Equal("running", instance.Status);
-        Assert.DoesNotContain(Mark, instance.Tags);
-        Assert.Equal(2, Harness.Cloud.Count(HttpMethod.Put, $"linode/instances/{instance.Id}"));
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
     }
 
     /// <summary>
@@ -199,7 +192,7 @@ public sealed class LinodeMaintenanceTests
     public async Task ChangePlan_RetryFindsTheInstanceOnThePlanOffAndMarked_BootsIt()
     {
         var instance = Harness.Cloud.AddInstance("web-0142", "offline", plan: "g6-standard-4");
-        instance.Tags.Add(Mark);
+        await Harness.MarkAsync(instance, LinodeMark.WasRunning);
 
         var result = await Harness.Provider.ChangePlanAsync(
             ChangePlan(instance, "g6-standard-4"),
@@ -207,7 +200,7 @@ public sealed class LinodeMaintenanceTests
 
         Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
         Assert.Equal("running", instance.Status);
-        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
         Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/resize"));
     }
 
@@ -228,7 +221,7 @@ public sealed class LinodeMaintenanceTests
 
         Assert.Equal(PanelRefusalReason.AccessDenied, result.Reason);
         Assert.Equal("running", instance.Status);
-        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
     }
 
     /// <summary>
@@ -317,7 +310,7 @@ public sealed class LinodeMaintenanceTests
     public async Task ChangePlan_SuspendedInstance_IsRefusedWithAccessDenied()
     {
         var instance = Harness.Cloud.AddInstance("web-0142", "offline");
-        instance.Tags.Add("hostpanel-suspended");
+        await Harness.MarkAsync(instance, LinodeMark.Suspended);
 
         var result = await Harness.Provider.ChangePlanAsync(
             ChangePlan(instance, "g6-standard-2"),
@@ -359,7 +352,7 @@ public sealed class LinodeMaintenanceTests
         Assert.Null(result.Value!.GeneratedPassword);
         Assert.Equal("New-pass-4417", instance.RootPassword);
         Assert.Equal("running", instance.Status);
-        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
         Assert.Equal(
             new[]
             {
@@ -385,7 +378,6 @@ public sealed class LinodeMaintenanceTests
         Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
         Assert.Equal("offline", instance.Status);
         Assert.Equal("New-pass-4417", instance.RootPassword);
-        Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Put, $"linode/instances/{instance.Id}"));
     }
 
     /// <summary>
@@ -405,7 +397,7 @@ public sealed class LinodeMaintenanceTests
 
         Assert.Equal(LinodeApiFailureKind.ServerError, thrown.Kind);
         Assert.Equal("running", instance.Status);
-        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
         Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
         Assert.Null(instance.RootPassword);
     }
@@ -430,14 +422,14 @@ public sealed class LinodeMaintenanceTests
             () => Harness.Provider.ResetRootPasswordAsync(Reset(instance), CancellationToken.None));
         Assert.Equal(LinodeApiFailureKind.ServerError, thrown.Kind);
         Assert.Equal("offline", instance.Status);
-        Assert.Contains(Mark, instance.Tags);
+        Assert.True(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
         Harness.Cloud.Override = null;
 
         var retry = await Harness.Provider.ResetRootPasswordAsync(Reset(instance), CancellationToken.None);
 
         Assert.Equal(PanelOperationOutcome.Succeeded, retry.Outcome);
         Assert.Equal("running", instance.Status);
-        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
         Assert.Equal("New-pass-4417", instance.RootPassword);
     }
 
@@ -456,7 +448,7 @@ public sealed class LinodeMaintenanceTests
 
         Assert.Equal(PanelRefusalReason.AccessDenied, result.Reason);
         Assert.Equal("running", instance.Status);
-        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
     }
 
     /// <summary>
@@ -518,7 +510,7 @@ public sealed class LinodeMaintenanceTests
 
         Assert.Equal(PanelRefusalReason.PasswordRejected, result.Reason);
         Assert.Equal("running", instance.Status);
-        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
         Assert.Null(instance.RootPassword);
         Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/shutdown"));
         Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/password"));
@@ -544,7 +536,7 @@ public sealed class LinodeMaintenanceTests
 
         Assert.Equal(LinodeApiFailureKind.Unexpected, thrown.Kind);
         Assert.Equal("running", instance.Status);
-        Assert.DoesNotContain(Mark, instance.Tags);
+        Assert.False(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
     }
 
     /// <summary>
@@ -566,7 +558,7 @@ public sealed class LinodeMaintenanceTests
 
         Assert.Equal(PanelRefusalReason.AccessDenied, result.Reason);
         Assert.Equal("offline", instance.Status);
-        Assert.Contains(Mark, instance.Tags);
+        Assert.True(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
         Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
     }
 
@@ -587,7 +579,7 @@ public sealed class LinodeMaintenanceTests
 
         Assert.Equal(LinodeApiFailureKind.RateLimited, thrown.Kind);
         Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
-        Assert.Contains(Mark, instance.Tags);
+        Assert.True(await Harness.IsMarkedAsync(instance, LinodeMark.WasRunning));
     }
 
     /// <summary>
@@ -605,7 +597,6 @@ public sealed class LinodeMaintenanceTests
 
         Assert.Equal(PanelRefusalReason.PasswordRejected, result.Reason);
         Assert.Equal("offline", instance.Status);
-        Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Put, $"linode/instances/{instance.Id}"));
         Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/boot"));
     }
 
@@ -616,7 +607,7 @@ public sealed class LinodeMaintenanceTests
     public async Task ResetRootPassword_SuspendedInstance_IsRefusedWithAccessDenied()
     {
         var instance = Harness.Cloud.AddInstance("web-0142", "offline");
-        instance.Tags.Add("hostpanel-suspended");
+        await Harness.MarkAsync(instance, LinodeMark.Suspended);
 
         var result = await Harness.Provider.ResetRootPasswordAsync(Reset(instance), CancellationToken.None);
 
