@@ -67,7 +67,7 @@ internal sealed class FakeInstance
     public string? RootPassword { get; set; }
 
     /// <summary>
-    /// Gets or sets the public keys the instance was created with, or <see langword="null"/>.
+    /// Gets or sets the public keys the instance was created or rebuilt with, or <see langword="null"/>.
     /// </summary>
     public List<string>? AuthorizedKeys { get; set; }
 

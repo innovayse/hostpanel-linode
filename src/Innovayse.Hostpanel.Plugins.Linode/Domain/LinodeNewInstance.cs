@@ -14,6 +14,7 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Domain;
 /// An OpenSSH public key to authorize for the root user, or <see langword="null"/> for none.
 /// </param>
 /// <param name="RootPassword">The root password the platform sets.</param>
+/// <param name="Options">What the operator chose through the product options.</param>
 public sealed record LinodeNewInstance(
     string Label,
     string Region,
@@ -21,4 +22,5 @@ public sealed record LinodeNewInstance(
     string ImageId,
     int ServiceId,
     string? SshPublicKey,
-    LinodeRootPassword RootPassword);
+    LinodeRootPassword RootPassword,
+    LinodeInstanceOptions Options);

@@ -9,10 +9,15 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Infrastructure.Dtos;
 /// </summary>
 /// <param name="Image">The id of the image to install.</param>
 /// <param name="RootPass">The root password the platform sets. Secret.</param>
+/// <param name="AuthorizedKeys">
+/// The SSH public keys to authorize for root, or <see langword="null"/> for none; left out when <see langword="null"/>.
+/// </param>
 /// <param name="Booted">Whether the instance is booted once it is rebuilt.</param>
 internal sealed record LinodeRebuildWire(
     [property: JsonPropertyName("image")] string Image,
     [property: JsonPropertyName("root_pass")] string RootPass,
+    [property: JsonPropertyName("authorized_keys"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<string>? AuthorizedKeys,
     [property: JsonPropertyName("booted")] bool Booted)
 {
     /// <summary>

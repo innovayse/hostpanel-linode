@@ -203,7 +203,8 @@ public sealed class LinodeApiClientTests
             "linode/ubuntu24.04",
             42,
             null,
-            new LinodeRootPassword("Sample-pass-9154"));
+            new LinodeRootPassword("Sample-pass-9154"),
+            LinodeInstanceOptions.Default);
 
         var result = await Client().CreateInstanceAsync(instance, CancellationToken.None);
 
@@ -228,7 +229,7 @@ public sealed class LinodeApiClientTests
     public void WireRecords_PrintWithoutThePassword()
     {
         var create = new LinodeCreateInstanceWire("r", "t", "l", "i", "Sample-pass-9154", null, [], false, true);
-        var rebuild = new LinodeRebuildWire("i", "Sample-pass-9154", true);
+        var rebuild = new LinodeRebuildWire("i", "Sample-pass-9154", null, true);
         var reset = new LinodeRootPasswordWire("Sample-pass-9154");
 
         Assert.DoesNotContain("Sample-pass-9154", create.ToString(), StringComparison.Ordinal);
@@ -700,6 +701,7 @@ public sealed class LinodeApiClientTests
             instance.Id,
             "linode/debian12",
             new LinodeRootPassword("Sample-pass-9154"),
+            null,
             CancellationToken.None);
 
         Assert.Null(result.Failure);
@@ -722,11 +724,68 @@ public sealed class LinodeApiClientTests
                 instance.Id,
                 "linode/debian12",
                 new LinodeRootPassword("Sample-pass-9154"),
+                null,
                 CancellationToken.None));
 
         Assert.Equal(LinodeApiFailureKind.Unsettled, thrown.Kind);
         Assert.Contains("did not show the change", thrown.Message, StringComparison.Ordinal);
         Assert.Equal(TimeSpan.FromSeconds(90), Clock.Elapsed);
+    }
+
+    /// <summary>
+    /// A rebuild sends the key in the <c>authorized_keys</c> member, and leaves the member out when there is no key.
+    /// </summary>
+    /// <param name="key">The key to send, or <see langword="null"/> for none.</param>
+    [Theory]
+    [InlineData("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISAMPLEKEYONLY owner@example.test")]
+    [InlineData(null)]
+    public async Task Rebuild_SendsTheKeyInTheAuthorizedKeysMemberOnlyWhenThereIsOne(string? key)
+    {
+        var instance = Cloud.AddInstance("web-0142");
+
+        await Client().RebuildAsync(
+            instance.Id,
+            "linode/debian12",
+            new LinodeRootPassword("Sample-pass-9154"),
+            key,
+            CancellationToken.None);
+
+        using var body = JsonDocument.Parse(Assert.Single(Cloud.Requests, request => request.Body.Length > 0).Body);
+        var root = body.RootElement;
+        Assert.True(root.GetProperty("booted").GetBoolean());
+        if (key is null)
+        {
+            Assert.False(root.TryGetProperty("authorized_keys", out _));
+            return;
+        }
+
+        Assert.Equal(key, Assert.Single(root.GetProperty("authorized_keys").EnumerateArray()).GetString());
+    }
+
+    /// <summary>
+    /// A create that asks for the paid backups and no boot sends both choices, and waits for the instance to be off
+    /// instead of running.
+    /// </summary>
+    [Fact]
+    public async Task CreateInstance_BackupsOnAndNotBooted_SendsBothChoicesAndWaitsForOff()
+    {
+        var instance = new LinodeNewInstance(
+            "web-0142",
+            "us-east",
+            "g6-nanode-1",
+            "linode/ubuntu24.04",
+            42,
+            null,
+            new LinodeRootPassword("Sample-pass-9154"),
+            new LinodeInstanceOptions(true, false));
+
+        var result = await Client().CreateInstanceAsync(instance, CancellationToken.None);
+
+        using var body = JsonDocument.Parse(Assert.Single(Cloud.Requests, request => request.Body.Length > 0).Body);
+        Assert.Null(result.Failure);
+        Assert.True(result.Value.IsPoweredOff);
+        Assert.True(body.RootElement.GetProperty("backups_enabled").GetBoolean());
+        Assert.False(body.RootElement.GetProperty("booted").GetBoolean());
     }
 
     /// <summary>

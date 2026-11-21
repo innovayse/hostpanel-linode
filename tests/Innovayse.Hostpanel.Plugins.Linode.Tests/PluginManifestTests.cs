@@ -71,6 +71,15 @@ public sealed class PluginManifestTests
     }
 
     /// <summary>
+    /// The console is not declared, because the platform has no call that opens a browser console session.
+    /// </summary>
+    [Fact]
+    public void Manifest_DoesNotDeclareTheConsole()
+    {
+        Assert.DoesNotContain(PluginCapabilities.VirtualServerConsole, Load().Capabilities.ToArray());
+    }
+
+    /// <summary>
     /// The entry point names the provider class, which implements exactly the interfaces the capabilities promise and
     /// no panel contract.
     /// </summary>

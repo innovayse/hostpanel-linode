@@ -36,17 +36,22 @@ public sealed class LinodeLifecycleTests
     /// <param name="instance">The instance.</param>
     /// <param name="image">The image id.</param>
     /// <param name="password">The root password.</param>
+    /// <param name="sshKey">An SSH public key, or <see langword="null"/> for none.</param>
     /// <returns>The context.</returns>
     private static VirtualServerRebuildContext Rebuild(
         FakeInstance instance,
         string image,
-        string password = ProviderHarness.SamplePassword)
+        string password = ProviderHarness.SamplePassword,
+        string? sshKey = null)
     {
         return new VirtualServerRebuildContext(
             ProviderHarness.Server(),
             ProviderHarness.Service(ProviderHarness.Reference(instance)),
             image,
-            password);
+            password)
+        {
+            SshPublicKey = sshKey,
+        };
     }
 
     /// <summary>
@@ -203,6 +208,52 @@ public sealed class LinodeLifecycleTests
         Assert.Equal("Another-pass-5521", instance.RootPassword);
         Assert.Equal(1, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/rebuild"));
         Assert.Equal(2, Harness.Clock.Pauses);
+    }
+
+    /// <summary>
+    /// A rebuild with a key sends it to be authorized for root.
+    /// </summary>
+    [Fact]
+    public async Task Rebuild_WithAKey_AuthorizesTheKey()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142");
+        const string key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISAMPLEKEYONLY owner@example.test";
+
+        var result = await Harness.Provider.RebuildServerAsync(
+            Rebuild(instance, "linode/debian12", sshKey: key),
+            CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
+        Assert.Equal(new[] { key }, instance.AuthorizedKeys);
+    }
+
+    /// <summary>
+    /// A rebuild without a key sends no key member.
+    /// </summary>
+    [Fact]
+    public async Task Rebuild_WithoutAKey_AuthorizesNothing()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142");
+
+        await Harness.Provider.RebuildServerAsync(Rebuild(instance, "linode/debian12"), CancellationToken.None);
+
+        Assert.Null(instance.AuthorizedKeys);
+    }
+
+    /// <summary>
+    /// A key that is not one OpenSSH key is refused with Other before the rebuild is sent.
+    /// </summary>
+    [Fact]
+    public async Task Rebuild_KeyThatIsNotAnOpenSshKey_IsRefusedAndSendsNoRebuild()
+    {
+        var instance = Harness.Cloud.AddInstance("web-0142");
+
+        var result = await Harness.Provider.RebuildServerAsync(
+            Rebuild(instance, "linode/debian12", sshKey: "ssh-rsa AAAA\nruncmd: [reboot]"),
+            CancellationToken.None);
+
+        Assert.Equal(PanelRefusalReason.Other, result.Reason);
+        Assert.Equal(0, Harness.Cloud.Count(HttpMethod.Post, $"linode/instances/{instance.Id}/rebuild"));
     }
 
     /// <summary>

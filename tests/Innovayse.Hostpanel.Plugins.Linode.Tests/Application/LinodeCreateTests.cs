@@ -291,6 +291,62 @@ public sealed class LinodeCreateTests
     }
 
     /// <summary>
+    /// The product options backups and booted reach the platform, and an instance that is not booted is waited for
+    /// until it is off.
+    /// </summary>
+    [Fact]
+    public async Task Create_ProductOptions_AreSentToThePlatform()
+    {
+        var options = new Dictionary<string, string> { ["backups"] = "enabled", ["booted"] = "false" };
+
+        var result = await Harness.Provider.CreateServerAsync(
+            ProviderHarness.Create(productOptions: options),
+            CancellationToken.None);
+
+        var instance = Assert.Single(Harness.Cloud.Instances.Values);
+        Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
+        Assert.True(instance.BackupsEnabled);
+        Assert.Equal("offline", instance.Status);
+    }
+
+    /// <summary>
+    /// An option the plugin does not know is left alone.
+    /// </summary>
+    [Fact]
+    public async Task Create_UnknownProductOption_IsIgnored()
+    {
+        var options = new Dictionary<string, string> { ["region"] = "eu" };
+
+        var result = await Harness.Provider.CreateServerAsync(
+            ProviderHarness.Create(productOptions: options),
+            CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
+        Assert.False(Assert.Single(Harness.Cloud.Instances.Values).BackupsEnabled);
+    }
+
+    /// <summary>
+    /// A known option with a word that is not one of its two is refused before any request is sent.
+    /// </summary>
+    /// <param name="key">The option name.</param>
+    /// <param name="word">The word.</param>
+    [Theory]
+    [InlineData("backups", "daily")]
+    [InlineData("backups", "Enabled")]
+    [InlineData("booted", "yes")]
+    public async Task Create_ProductOptionWithAnotherWord_IsRefusedAndSendsNothing(string key, string word)
+    {
+        var options = new Dictionary<string, string> { [key] = word };
+
+        var result = await Harness.Provider.CreateServerAsync(
+            ProviderHarness.Create(productOptions: options),
+            CancellationToken.None);
+
+        Assert.Equal(PanelRefusalReason.Other, result.Reason);
+        Assert.Empty(Harness.Cloud.Requests);
+    }
+
+    /// <summary>
     /// A password outside the platform's length limits is refused before any request is sent.
     /// </summary>
     /// <param name="length">The length of the password.</param>
