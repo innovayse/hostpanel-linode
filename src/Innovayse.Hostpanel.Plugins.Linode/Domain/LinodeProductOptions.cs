@@ -5,7 +5,7 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Domain;
 /// <c>booted</c> (<c>true</c> or <c>false</c>). A word is read by its exact spelling. An option the plugin does not
 /// know is left alone, because the host may carry options for other uses, but a known option with another word is
 /// refused, so a typo never silently buys the paid backups or leaves a server off. A known option with an empty value
-is not set, the same as an absent one.
+/// is not set, the same as an absent one.
 /// </summary>
 public static class LinodeProductOptions
 {
