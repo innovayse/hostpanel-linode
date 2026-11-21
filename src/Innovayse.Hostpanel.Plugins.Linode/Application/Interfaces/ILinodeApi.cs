@@ -137,12 +137,14 @@ public interface ILinodeApi
     /// <param name="id">The platform's id of the instance.</param>
     /// <param name="imageId">The id Linode gives the image.</param>
     /// <param name="password">The root password the platform sets.</param>
+    /// <param name="sshPublicKey">An SSH public key to authorize for root, or <see langword="null"/> for none.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The instance as it was when it came up, or the refusal.</returns>
     Task<LinodeResult<LinodeInstance>> RebuildAsync(
         long id,
         string imageId,
         LinodeRootPassword password,
+        string? sshPublicKey,
         CancellationToken ct);
 
     /// <summary>

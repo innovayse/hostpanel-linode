@@ -92,6 +92,12 @@ internal sealed class LinodeLifecycleOperations
             return Refused(PanelRefusalReason.Other);
         }
 
+        var options = LinodeProductOptions.Parse(context.ProductOptions);
+        if (options is null)
+        {
+            return Refused(PanelRefusalReason.Other);
+        }
+
         if (!password.IsWithinLimits)
         {
             return Refused(PanelRefusalReason.PasswordRejected);
@@ -132,7 +138,8 @@ internal sealed class LinodeLifecycleOperations
                 context.ImageId,
                 context.Service.ServiceId,
                 context.SshPublicKey,
-                password),
+                password,
+                options),
             ct);
         if (created.Failure is { } failure)
         {
@@ -182,13 +189,15 @@ internal sealed class LinodeLifecycleOperations
     }
 
     /// <summary>
-    /// Rebuilds an instance from an image, erasing its disks. The platform applies the root password the host sent.
+    /// Rebuilds an instance from an image, erasing its disks. The platform applies the root password the host sent
+    /// and authorizes the SSH public key it sent, when there is one.
     /// </summary>
     /// <param name="api">The client of the account.</param>
-    /// <param name="context">The instance, the image and the password.</param>
+    /// <param name="context">The instance, the image, the password and the optional SSH public key.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
-    /// A password answer that holds no generated password, because the requested one was applied, or a refusal.
+    /// A password answer that holds no generated password, because the requested one was applied, or a refusal
+    /// (<c>Other</c> for an SSH key that is not one OpenSSH public key on one line, before any call is made).
     /// </returns>
     /// <exception cref="LinodeApiException">
     /// The platform answered something that leaves the outcome unknown, the instance is changing state, or it did not
@@ -223,6 +232,11 @@ internal sealed class LinodeLifecycleOperations
             return ValueResult<VirtualServerRootPassword, PanelRefusalReason>.Refused(PanelRefusalReason.ImageUnknown);
         }
 
+        if (context.SshPublicKey is { } key && !LinodeSshKeys.IsValid(key))
+        {
+            return ValueResult<VirtualServerRootPassword, PanelRefusalReason>.Refused(PanelRefusalReason.Other);
+        }
+
         LinodeInstanceAccess.RequireSettled(instance);
         var image = await api.FindImageAsync(context.ImageId, ct);
         if (image.Failure is { } imageFailure)
@@ -232,7 +246,7 @@ internal sealed class LinodeLifecycleOperations
                 : LinodeInstanceAccess.ValueFor<VirtualServerRootPassword>(imageFailure);
         }
 
-        var rebuilt = await api.RebuildAsync(instance.Id, context.ImageId, password, ct);
+        var rebuilt = await api.RebuildAsync(instance.Id, context.ImageId, password, context.SshPublicKey, ct);
         if (rebuilt.Failure is { } failure)
         {
             return LinodeInstanceAccess.ValueFor<VirtualServerRootPassword>(failure);

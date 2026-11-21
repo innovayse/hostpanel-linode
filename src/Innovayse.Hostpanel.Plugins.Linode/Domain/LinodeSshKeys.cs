@@ -2,8 +2,8 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Domain;
 
 /// <summary>
 /// The rule for the SSH public key the host may send for the root user. Linode takes the key in the
-/// <c>authorized_keys</c> member of a create; the key is checked first, so only one OpenSSH key on one line ever
-/// reaches the platform.
+/// <c>authorized_keys</c> member of a create and of a rebuild; the key is checked first, so only one OpenSSH key on
+/// one line ever reaches the platform.
 /// </summary>
 public static class LinodeSshKeys
 {

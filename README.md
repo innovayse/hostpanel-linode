@@ -21,12 +21,12 @@ id (for example `g6-nanode-1`), an image is a Linode image id (for example `lino
 
 | Host operation | Linode API v4 call | Notes |
 |---|---|---|
-| Create | `GET /linode/instances` (filter on the label), `GET /regions/{region}/availability`, `GET /linode/types`, `GET /images`, `POST /linode/instances` | Keyed on the label and a tag. The plugin tags the instance `hostpanel-service-<service id>`. An instance that holds the label and carries the tag of the same service is the earlier attempt (`AlreadyApplied` with its reference); an instance that holds the label without that tag makes the name `NameInvalid`. The plan (in stock in the region of the settings) and the image are looked up first (`PackageUnknown`, `ImageUnknown`). The root password goes in `root_pass`, a key in `authorized_keys`, the paid backups are off. The call waits until the instance is running. An earlier attempt that is still being created is not answered but thrown, so the host asks again once its state is final. |
+| Create | `GET /linode/instances` (filter on the label), `GET /regions/{region}/availability`, `GET /linode/types`, `GET /images`, `POST /linode/instances` | Keyed on the label and a tag. The plugin tags the instance `hostpanel-service-<service id>`. An instance that holds the label and carries the tag of the same service is the earlier attempt (`AlreadyApplied` with its reference); an instance that holds the label without that tag makes the name `NameInvalid`. The plan (in stock in the region of the settings) and the image are looked up first (`PackageUnknown`, `ImageUnknown`). The root password goes in `root_pass`, a key in `authorized_keys`, and the paid backups and the boot follow the product options (see Product options), off and booted by default. The call waits until the instance is running, or until it is off when the product option `booted` is `false`. An earlier attempt that is still being created is not answered but thrown, so the host asks again once its state is final. |
 | Start, stop | `POST /linode/instances/{id}/boot`, `.../shutdown` | The state is read first; an instance already in the wanted state is `AlreadyApplied`. After the call the plugin waits until the platform shows the state. An instance that is changing state makes the call throw so the host retries. |
 | Reboot | `POST /linode/instances/{id}/reboot` | Not waited for. An instance that is off is refused (`Other`). |
 | Suspend, unsuspend | plugin store, `shutdown` | Suspend sets the suspended mark in the plugin store first, then shuts the instance down. Start, reboot, plan change, rebuild and password reset are refused with `AccessDenied` while the mark is set. Unsuspend clears the mark and does not boot the instance. No tag is written. |
 | Terminate | `DELETE /linode/instances/{id}` | Really deletes the instance and waits until the platform no longer holds it. Only the platform's own 404 answer, whose body is its `Not found` error, counts as already gone (`AlreadyApplied`). |
-| Rebuild | `POST /linode/instances/{id}/rebuild` | Installs the image and sets the root password the host sent (`root_pass`), erases the disks, and boots. Answers no generated password. The wait takes the instance as up only after it has been seen to change, because the platform may go on showing the old state for a moment. |
+| Rebuild | `POST /linode/instances/{id}/rebuild` | Installs the image and sets the root password the host sent (`root_pass`), authorizes the SSH public key the host sent (`authorized_keys`, left out when there is none; a key that is not one OpenSSH public key on one line is refused with `Other` before any call), erases the disks, and boots. Answers no generated password. The wait takes the instance as up only after it has been seen to change, because the platform may go on showing the old state for a moment. |
 | Change plan | `POST /linode/instances/{id}/resize` | The plan is looked up in the region of the instance. A plan with a smaller disk than the instance has is refused (`Other`). A running instance is marked first (see below). The call is the documented cold migration: the platform powers the instance off, moves it and powers it on again. The plugin sends no boot of its own; it waits until the platform shows the instance on the plan and, for a marked instance, running. The platform may show the new plan while the instance still runs, so the move counts as over only after the instance has been seen in a state in between (the API has no word for a resize; it is a move to another host, which the status list calls `migrating`). A platform that leaves a marked instance off, or a move the wait never sees, is thrown as unsettled after the wait, and the retry finishes it. |
 | Reset root password | `POST .../shutdown`, `POST /linode/instances/{id}/password`, `POST .../boot` | The platform documents the call as needing a powered off instance. The length of the password is checked first: one outside 7 to 128 characters (the plugin's own limit for a reset, see below) is `PasswordRejected` and nothing is changed. A running instance is then marked, shut down, given the password (`root_pass`) and booted again. The platform judges the strength of the password itself and documents no call that checks it without applying it, so a weak password is found only by the reset call, after the shutdown: the answer is HTTP 400 naming the field `root_pass`, which the plugin takes as `PasswordRejected`, a final answer the host does not retry, after it has booted the instance again and removed the mark. If another step is thrown after the shutdown, the plugin tries to boot the instance and remove the mark, and throws the original failure; a failed try leaves the mark, and the retry restores the instance. When the password is refused and the instance cannot be booted again, the failure of that boot is answered instead, because the refusal is final and no retry follows. |
 | Console | none | The API has no call for it (Lish works over SSH). A known instance answers `NotSupported`. |
@@ -65,6 +65,20 @@ account. The token needs the scopes `linodes:read_write` and `images:read_only`;
 | Key | Meaning |
 |---|---|
 | `region` | The id of the region new instances are created in, for example `us-east`. Lower case letters, digits and hyphens, starting with a letter, 2 to 32 characters. Required. The plan list shows the plans this region has in stock. |
+
+## Product options
+
+The operator enters these on the product that sells the server. A word is read by its exact spelling, an option that is
+not set or has an empty value takes its default, and a known option with another word makes the create answer `Other` before anything is sent,
+so a typo never buys the paid backups or leaves a server off. Options the plugin does not know are ignored.
+
+| Option | Words | Default | Meaning |
+|---|---|---|---|
+| `backups` | `enabled`, `disabled` | `disabled` | `enabled` enrols the new server in the paid Linode Backup service (`backups_enabled`). The platform adds a charge for it. |
+| `booted` | `true`, `false` | `true` | `false` leaves the new server powered off after it is created (`booted`). |
+
+The plugin needs host version 0.8.0 or later, because it reads the product options and the SSH key of a rebuild that
+Hostpanel.Sdk 3.11.0 adds to the contract.
 
 ## Behaviour to know
 
@@ -131,6 +145,12 @@ not against the real API. These points have not been checked and have to be befo
   finishes the job.
 - `POST .../rebuild` sets `root_pass` and erases the disks, and after it the platform shows the instance as changing (not
   `running`) for at least one poll of three seconds before it is `running` again.
+- The rebuild call accepts `authorized_keys` next to `root_pass` and installs the key for root, as
+  `POST /linode/instances` does.
+- `POST /linode/instances` with `backups_enabled` true switches the paid backups on in the same call, and with `booted`
+  false creates the instance without booting it. The create waits for the state `offline` (the word `stopped` is read
+  as off too) when `booted` is false, and an instance that is created off is expected to reach it after `provisioning`.
+  That the platform does so has to be seen on a real account.
 - `POST /linode/instances` accepts a tag of 3 to 50 characters of lower case letters, digits and hyphens.
 - `GET /linode/instances/{id}/stats` answers `{"data": {"cpu": [[time in milliseconds, percent], ...]}}` with the
   percent of one virtual processor (it can pass 100 on a plan with several), and `GET /linode/instances/{id}/transfer`

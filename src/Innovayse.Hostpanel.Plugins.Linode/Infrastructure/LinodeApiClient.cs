@@ -19,12 +19,7 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Infrastructure;
 internal sealed class LinodeApiClient : ILinodeApi
 {
     /// <summary>
-    /// Whether the paid automatic backups of a new instance are switched on; the plugin never switches them on.
-    /// </summary>
-    private const bool BackupsEnabled = false;
-
-    /// <summary>
-    /// Whether an instance is booted once it is created or rebuilt.
+    /// Whether an instance is booted once it is rebuilt.
     /// </summary>
     private const bool BootAfterwards = true;
 
@@ -197,8 +192,8 @@ internal sealed class LinodeApiClient : ILinodeApi
             instance.RootPassword.Value,
             instance.SshPublicKey is { } key ? new[] { key } : null,
             [LinodeTags.ForService(instance.ServiceId)],
-            BackupsEnabled,
-            BootAfterwards);
+            instance.Options.BackupsEnabled,
+            instance.Options.Booted);
         var call = LinodeCall.Post(LinodeOperations.CreateInstance, LinodePaths.Instances, body);
         var reply = await _sender.SendAsync<LinodeInstanceWire>(call, ct);
         if (reply.Failure is { } failure)
@@ -210,7 +205,7 @@ internal sealed class LinodeApiClient : ILinodeApi
         var ready = await _waiter.WaitForAsync(
             created.Id,
             LinodeOperations.CreateInstance,
-            current => current.IsRunning,
+            current => instance.Options.Booted ? current.IsRunning : current.IsPoweredOff,
             LinodePolling.CreateWait,
             ct);
         return LinodeResult<LinodeInstance>.Accept(ready);
@@ -286,9 +281,14 @@ internal sealed class LinodeApiClient : ILinodeApi
         long id,
         string imageId,
         LinodeRootPassword password,
+        string? sshPublicKey,
         CancellationToken ct)
     {
-        var body = new LinodeRebuildWire(imageId, password.Value, BootAfterwards);
+        var body = new LinodeRebuildWire(
+            imageId,
+            password.Value,
+            sshPublicKey is { } key ? new[] { key } : null,
+            BootAfterwards);
         var call = LinodeCall.Post(
             LinodeOperations.Rebuild,
             LinodePaths.InstanceAction(id, LinodePaths.Rebuild),

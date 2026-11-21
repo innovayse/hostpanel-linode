@@ -78,7 +78,15 @@ public sealed class LinodeValuesTests
     public void RootPassword_PrintsMasked()
     {
         var password = new LinodeRootPassword("Sample-pass-9154");
-        var created = new LinodeNewInstance("web-0142", "us-east", "g6-nanode-1", "linode/x", 42, null, password);
+        var created = new LinodeNewInstance(
+            "web-0142",
+            "us-east",
+            "g6-nanode-1",
+            "linode/x",
+            42,
+            null,
+            password,
+            LinodeInstanceOptions.Default);
 
         Assert.DoesNotContain("Sample-pass-9154", password.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("Sample-pass-9154", created.ToString(), StringComparison.Ordinal);

@@ -538,7 +538,12 @@ internal sealed class FakeLinode : HttpMessageHandler
             return Error(HttpStatusCode.BadRequest);
         }
 
-        var instance = AddInstance(root.GetProperty("label").GetString() ?? string.Empty, "running", null, planId);
+        var booted = root.GetProperty("booted").GetBoolean();
+        var instance = AddInstance(
+            root.GetProperty("label").GetString() ?? string.Empty,
+            booted ? "running" : "offline",
+            null,
+            planId);
         instance.Region = region;
         instance.Image = image;
         instance.RootPassword = root.GetProperty("root_pass").GetString();
@@ -721,6 +726,9 @@ internal sealed class FakeLinode : HttpMessageHandler
             {
                 instance.Image = body.RootElement.GetProperty("image").GetString() ?? string.Empty;
                 instance.RootPassword = body.RootElement.GetProperty("root_pass").GetString();
+                instance.AuthorizedKeys = body.RootElement.TryGetProperty("authorized_keys", out var keys)
+                    ? keys.EnumerateArray().Select(key => key.GetString() ?? string.Empty).ToList()
+                    : null;
                 instance.Status = "running";
             });
         instance.Before = before;

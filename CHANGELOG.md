@@ -6,6 +6,26 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-21
+
+### Added
+
+- A rebuild now authorizes the SSH public key the host sends. The key is checked like the one of a create, a key that
+  is not one OpenSSH public key on one line is refused with `Other` before any call, and the `authorized_keys` member is
+  left out of the request when there is no key.
+- Product options on a create. `backups` (`enabled` or `disabled`, default `disabled`) switches the paid Linode Backup
+  service on for the new server, and `booted` (`true` or `false`, default `true`) says whether the server is started
+  after it is created. A create waits for the server to be off when `booted` is `false`. A known option with an empty
+  value is not set. A known option with any other word is refused with `Other` before any request is sent.
+
+### Changed
+
+- The minimum host version is now 0.8.0, because the product options and the SSH key of a rebuild come with
+  Hostpanel.Sdk 3.11.0. The create no longer has the paid backups and the boot fixed in the code.
+- The snapshot and backup capabilities are not declared. The SDK contract accepts only `Succeeded`, `AlreadyApplied`
+  or `Pending` from a repeated create and delete of a snapshot or a backup, and not `NotSupported`, so a plugin that
+  cannot do both does not declare them. The firewall is not declared in this release either.
+
 ## [1.2.0] - 2026-11-21
 
 ### Changed

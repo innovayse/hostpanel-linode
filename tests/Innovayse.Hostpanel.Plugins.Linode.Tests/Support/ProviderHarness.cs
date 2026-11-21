@@ -181,12 +181,14 @@ internal sealed class ProviderHarness
     /// <param name="plan">The plan id.</param>
     /// <param name="image">The image id.</param>
     /// <param name="sshKey">An SSH public key, or <see langword="null"/> for none.</param>
+    /// <param name="productOptions">The product options the operator set, or <see langword="null"/> for none.</param>
     /// <returns>The context.</returns>
     public static VirtualServerCreateContext Create(
         string name = "web-0142",
         string plan = "g6-nanode-1",
         string image = "linode/ubuntu24.04",
-        string? sshKey = null)
+        string? sshKey = null,
+        IReadOnlyDictionary<string, string>? productOptions = null)
     {
         return new VirtualServerCreateContext(
             Server(),
@@ -196,6 +198,9 @@ internal sealed class ProviderHarness
             image,
             name,
             SamplePassword,
-            sshKey);
+            sshKey)
+        {
+            ProductOptions = productOptions,
+        };
     }
 }
