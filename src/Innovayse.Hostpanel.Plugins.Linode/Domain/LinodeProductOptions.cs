@@ -94,6 +94,12 @@ public static class LinodeProductOptions
             return true;
         }
 
-        return word == offWord;
+        if (word == offWord)
+        {
+            value = false;
+            return true;
+        }
+
+        return false;
     }
 }
