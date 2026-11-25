@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 
@@ -5,7 +6,7 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Tests.Support;
 
 /// <summary>
 /// The files of the repository the tests read as they are written there, and the reading of an image header. It is the
-/// one place that finds the repository root, reads the manifest and measures a WebP picture.
+/// one place that finds the repository root, reads the manifest and measures a WebP or a PNG picture.
 /// </summary>
 internal static class RepositoryFiles
 {
@@ -18,6 +19,15 @@ internal static class RepositoryFiles
     /// The shortest header a WebP image can be measured from, in bytes.
     /// </summary>
     private const int MinWebpBytes = 30;
+
+    /// <summary>The eight bytes every PNG file starts with.</summary>
+    private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+    /// <summary>
+    /// The shortest PNG header the size can be read from, in bytes: the signature, the length and name of the first
+    /// chunk, the width and the height.
+    /// </summary>
+    private const int MinimumPngBytes = 24;
 
     /// <summary>
     /// Finds the repository root: the nearest folder above the test output that holds a solution file.
@@ -105,5 +115,22 @@ internal static class RepositoryFiles
             default:
                 return null;
         }
+    }
+
+    /// <summary>Reads the pixel size of a PNG image from its header.</summary>
+    /// <param name="bytes">The file content.</param>
+    /// <returns>The width and height, or null when the content is not a PNG image.</returns>
+    public static (int Width, int Height)? ReadPngSize(byte[] bytes)
+    {
+        if (bytes.Length < MinimumPngBytes
+            || !bytes.AsSpan(0, PngSignature.Length).SequenceEqual(PngSignature)
+            || Encoding.ASCII.GetString(bytes, 12, 4) != "IHDR")
+        {
+            return null;
+        }
+
+        var width = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16));
+        var height = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20));
+        return (width, height);
     }
 }
