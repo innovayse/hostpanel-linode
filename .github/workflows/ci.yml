@@ -57,7 +57,7 @@ jobs:
           cp "$PROJECT_DIR/plugin.json" dist/linode/
           cp CHANGELOG.md dist/linode/
           mkdir -p dist/linode/assets
-          cp "$PROJECT_DIR/assets/icon.svg" dist/linode/assets/
+          cp "$PROJECT_DIR/assets/icon.png" dist/linode/assets/
           mkdir -p dist/linode/screenshots
           cp screenshots/*.webp dist/linode/screenshots/
           count=$(find dist/linode -type f | wc -l)

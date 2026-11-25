@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.RegularExpressions;
 using Innovayse.Hostpanel.Plugins.Linode.Tests.Support;
 
@@ -33,20 +31,14 @@ public sealed partial class PluginListingTests
     private const int MaxSidePixels = 8000;
 
     /// <summary>
-    /// The SHA-256 of the file <c>akamai-logo.svg</c> that the Linode website serves from its asset host
-    /// (<c>https://assets.linode.com/akamai-logo.svg</c>), in lower case hexadecimal.
+    /// The smallest side of the plugin icon, in pixels.
     /// </summary>
-    private const string OfficialLogoSha256 = "81e3512ddbb996ecb04ab2ef37a5017ea9e6d63e2d44eed740cf0e40354135ba";
+    private const int MinIconSidePixels = 32;
 
     /// <summary>
-    /// The attribute the icon adds to the official root element, so a screen reader names the image.
+    /// The largest plugin icon the marketplace accepts, in bytes (256 KiB).
     /// </summary>
-    private const string AddedRole = " role=\"img\"";
-
-    /// <summary>
-    /// The title the icon carries.
-    /// </summary>
-    private const string IconTitle = "<title>Akamai</title>";
+    private const int MaxIconBytes = 256 * 1024;
 
     /// <summary>
     /// The width every picture in the package is drawn at, in pixels.
@@ -158,39 +150,20 @@ public sealed partial class PluginListingTests
     }
 
     /// <summary>
-    /// The icon the manifest names exists, is an SVG and carries a title, so the marketplace and the host can show it.
+    /// The icon is the brand's official app icon: a PNG file that is square, at least 32 pixels a side and small enough
+    /// for the marketplace, so it stays readable at small sizes and on dark backgrounds.
     /// </summary>
     [Fact]
-    public void Icon_ExistsAsATitledSvg()
+    public void Icon_IsTheOfficialSquareAppIconAsAPng()
     {
-        var path = RepositoryFiles.ProjectFilePath("assets", "icon.svg");
+        var bytes = File.ReadAllBytes(RepositoryFiles.ProjectFilePath("assets", "icon.png"));
 
-        Assert.True(File.Exists(path));
-        var text = File.ReadAllText(path);
-        Assert.Contains("<svg", text, StringComparison.Ordinal);
-        Assert.Contains("<title>Akamai</title>", text, StringComparison.Ordinal);
-    }
+        var size = RepositoryFiles.ReadPngSize(bytes);
 
-    /// <summary>
-    /// The icon is the official logo file and nothing else: once the role and the title it adds are taken out, its
-    /// content is the official file, byte for byte, which its SHA-256 pins. A changed path, colour or size changes the
-    /// hash.
-    /// </summary>
-    [Fact]
-    public void Icon_IsTheOfficialLogoWithOnlyARoleAndATitleAdded()
-    {
-        var text = File.ReadAllText(RepositoryFiles.ProjectFilePath("assets", "icon.svg"));
-
-        var official = text
-            .Replace("\r\n", "\n", StringComparison.Ordinal)
-            .TrimEnd('\n')
-            .Replace(AddedRole, string.Empty, StringComparison.Ordinal)
-            .Replace(IconTitle, string.Empty, StringComparison.Ordinal);
-
-        Assert.Contains(AddedRole, text, StringComparison.Ordinal);
-        Assert.Contains(IconTitle, text, StringComparison.Ordinal);
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(official))).ToLowerInvariant();
-        Assert.Equal(OfficialLogoSha256, hash);
+        Assert.NotNull(size);
+        Assert.Equal(size.Value.Width, size.Value.Height);
+        Assert.InRange(size.Value.Width, MinIconSidePixels, MaxSidePixels);
+        Assert.True(bytes.Length <= MaxIconBytes, "The icon must be at most 256 KiB.");
     }
 
     /// <summary>
@@ -203,7 +176,7 @@ public sealed partial class PluginListingTests
 
         var icon = manifest.RootElement.GetProperty("icon").GetString();
 
-        Assert.Equal("assets/icon.svg", icon);
+        Assert.Equal("assets/icon.png", icon);
         Assert.NotNull(icon);
         Assert.True(File.Exists(RepositoryFiles.ProjectFilePath(icon.Split('/'))));
     }

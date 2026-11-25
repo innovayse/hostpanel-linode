@@ -185,19 +185,18 @@ dotnet build -p:NuGetAudit=false
 dotnet test --no-build
 ```
 
-The marketplace pictures in `screenshots/` are rendered from the SVG sources in `design/`, which embed
-`src/Innovayse.Hostpanel.Plugins.Linode/assets/icon.svg`.
+The marketplace pictures in `screenshots/` are rendered from the SVG sources in `design/`, which carry their own copy of the wide logo.
 
 Read `rules/` before changing anything. Releases are described in `rules/plugin.md`.
 
 ## Brand assets
 
 The Linode and Akamai names and logos belong to their owner and are used here only to identify the integration. The
-logo is the file `https://assets.linode.com/akamai-logo.svg`, which the Linode website serves from its own asset host.
-The brand and press pages of the owner refuse automated downloads, so this file is the logo as the owner's site itself
-shows it.
+brand and press pages of the owner refuse automated downloads, so the files used are the ones the owner's site itself
+shows.
 
-- `src/Innovayse.Hostpanel.Plugins.Linode/assets/icon.svg` is that file, with its paths and colours unchanged. Only
-  `role="img"` was added and a `<title>` set to `Akamai`.
-- The cover and the screenshots show the logo in its own colours on a light ground, with clear space around it, at 1600
+- `src/Innovayse.Hostpanel.Plugins.Linode/assets/icon.png` is the square app icon that the Linode website serves,
+  unchanged. The listing shows it small and on dark backgrounds, where a wide wordmark is not readable.
+- The cover and the screenshots show the wide logo (the file `https://assets.linode.com/akamai-logo.svg`, which the
+  Linode website serves from its own asset host) in its own colours on a light ground, with clear space around it, at 1600
   by 1000.
