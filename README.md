@@ -77,7 +77,7 @@ so a typo never buys the paid backups or leaves a server off. Options the plugin
 | `backups` | `enabled`, `disabled` | `disabled` | `enabled` enrols the new server in the paid Linode Backup service (`backups_enabled`). The platform adds a charge for it. |
 | `booted` | `true`, `false` | `true` | `false` leaves the new server powered off after it is created (`booted`). |
 
-The plugin needs host version 0.8.0 or later, because it reads the product options and the SSH key of a rebuild that
+The plugin needs host version 0.10.0 or later, because it reads the product options and the SSH key of a rebuild that
 Hostpanel.Sdk 3.11.0 adds to the contract.
 
 ## Behaviour to know
