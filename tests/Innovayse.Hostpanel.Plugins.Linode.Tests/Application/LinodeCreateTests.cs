@@ -415,6 +415,37 @@ public sealed class LinodeCreateTests
     }
 
     /// <summary>
+    /// The account limit (quota) answer of Linode to a create, HTTP 400 with the reason
+    /// <c>Account Limit reached. Please open a support ticket.</c> and no field (reported by users of the API, for
+    /// example https://github.com/pulumi/templates/issues/184; the error shape is documented at
+    /// https://techdocs.akamai.com/linode-api/reference/errors), leaves the outcome unknown by design: no text of the
+    /// platform is read, so the create is thrown as an unexpected failure for the host to retry, nothing is created,
+    /// and neither the reason nor the root password is in what is thrown or logged.
+    /// </summary>
+    [Fact]
+    public async Task Create_AccountLimitReached_ThrowsUnexpectedAndCreatesNothing()
+    {
+        const string QuotaReason = "Account Limit reached. Please open a support ticket.";
+        Harness.Cloud.Override = request => request.Method == HttpMethod.Post
+            ? FakeLinode.Error(HttpStatusCode.BadRequest, QuotaReason)
+            : null;
+
+        var thrown = await Assert.ThrowsAsync<LinodeApiException>(
+            () => Harness.Provider.CreateServerAsync(ProviderHarness.Create(), CancellationToken.None));
+
+        Assert.Equal(LinodeApiFailureKind.Unexpected, thrown.Kind);
+        Assert.Contains("HTTP 400", thrown.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("support ticket", thrown.Message, StringComparison.Ordinal);
+        Assert.Empty(Harness.Cloud.Instances);
+        Assert.All(
+            Harness.Log.Lines,
+            line => Assert.DoesNotContain("support ticket", line, StringComparison.Ordinal));
+        Assert.All(
+            Harness.Log.Lines,
+            line => Assert.DoesNotContain(ProviderHarness.SamplePassword, line, StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// A successful create is logged once, with the service id and nothing else about the instance.
     /// </summary>
     [Fact]

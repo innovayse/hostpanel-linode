@@ -6,6 +6,10 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A test for the account limit answer of a create, and README notes on that answer and on the missing locations call in the SDK.
+
 ## [1.3.2] - 2026-11-25
 
 ### Fixed
