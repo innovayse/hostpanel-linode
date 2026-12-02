@@ -125,6 +125,13 @@ not against the real API. These points have not been checked and have to be befo
   `{"data": [], "page": 1, "pages": 1, "results": 0}` and take `page` and `page_size` (100 is allowed). The header
   `X-Filter: {"label": "..."}` narrows the instance list; the plugin does not rely on it being exact and keeps exact labels
   only.
+- **Account limit on create:** the platform answers a create beyond the account limit with HTTP 400 and the reason
+  `Account Limit reached. Please open a support ticket.` (no field; seen in
+  <https://github.com/pulumi/templates/issues/184>). The plugin reads no reason text, so this is thrown as an
+  `Unexpected` failure and the host retries; it is covered by `Create_AccountLimitReached_ThrowsUnexpectedAndCreatesNothing`.
+- **Locations:** the region is a single setting. The Hostpanel SDK (3.11.0) virtual server contract
+  (`IVirtualServerPlugin`) has only `ListPlansAsync` and `ListImagesAsync` as catalogue calls and no locations call, so
+  the plugin cannot offer a region catalogue to the host until the SDK adds one.
 - **Release gate:** `GET /regions/{region}/availability` answers a plain JSON array of
   `{"region", "plan", "available"}`, lists every plan the region sells (a plan it does not list is not offered), and
   answers `404` with the `Not found` error for an unknown region. The documentation does not say that the list holds
