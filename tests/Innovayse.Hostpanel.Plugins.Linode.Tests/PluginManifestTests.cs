@@ -55,7 +55,7 @@ public sealed class PluginManifestTests
     }
 
     /// <summary>
-    /// The manifest promises the virtual server and the listing capabilities, and lists a well formed server module, as
+    /// The manifest promises the virtual server, the listing and the location capabilities, and lists a well formed server module, as
     /// the host requires.
     /// </summary>
     [Fact]
@@ -64,7 +64,7 @@ public sealed class PluginManifestTests
         var manifest = Load();
 
         Assert.Equal(
-            new[] { PluginCapabilities.VirtualServer, PluginCapabilities.VirtualServerList },
+            new[] { PluginCapabilities.VirtualServer, PluginCapabilities.VirtualServerList, PluginCapabilities.VirtualServerLocations },
             manifest.Capabilities.ToArray());
         Assert.Equal(new[] { "linode" }, manifest.ServerModules.ToArray());
         Assert.Empty(PluginServerModules.Validate(manifest.ServerModules));
@@ -91,6 +91,7 @@ public sealed class PluginManifestTests
         Assert.Equal(typeof(LinodeProvisioningProvider), type);
         Assert.True(typeof(IVirtualServerPlugin).IsAssignableFrom(type));
         Assert.True(typeof(IVirtualServerListPlugin).IsAssignableFrom(type));
+        Assert.True(typeof(IVirtualServerLocationPlugin).IsAssignableFrom(type));
         Assert.True(typeof(IProvisioningPlugin).IsAssignableFrom(type));
         Assert.False(typeof(IProvisioningPanelPlugin).IsAssignableFrom(type));
     }

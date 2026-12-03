@@ -7,9 +7,9 @@ A virtual server plugin for [Hostpanel](https://github.com/innovayse/hostpanel) 
 Cloud). It is owned and published by Innovayse. It is an external plugin: a separate .NET class library that references
 only the published `Hostpanel.Sdk` package and implements `IVirtualServerPlugin` and `IVirtualServerListPlugin`.
 
-- Plugin id: `linode`, type `Provisioning`, capabilities `virtualServer` and `virtualServerList`, server module
+- Plugin id: `linode`, type `Provisioning`, capabilities `virtualServer`, `virtualServerList` and `virtualServerLocations`, server module
   `linode`, manifest version 2.
-- SDK: `Hostpanel.Sdk` **3.11.0** from nuget.org, pinned in `Directory.Packages.props`.
+- SDK: `Hostpanel.Sdk` **3.19.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
 - License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
 
@@ -21,7 +21,7 @@ id (for example `g6-nanode-1`), an image is a Linode image id (for example `lino
 
 | Host operation | Linode API v4 call | Notes |
 |---|---|---|
-| Create | `GET /linode/instances` (filter on the label), `GET /regions/{region}/availability`, `GET /linode/types`, `GET /images`, `POST /linode/instances` | Keyed on the label and a tag. The plugin tags the instance `hostpanel-service-<service id>`. An instance that holds the label and carries the tag of the same service is the earlier attempt (`AlreadyApplied` with its reference); an instance that holds the label without that tag makes the name `NameInvalid`. The plan (in stock in the region of the settings) and the image are looked up first (`PackageUnknown`, `ImageUnknown`). The root password goes in `root_pass`, a key in `authorized_keys`, and the paid backups and the boot follow the product options (see Product options), off and booted by default. The call waits until the instance is running, or until it is off when the product option `booted` is `false`. An earlier attempt that is still being created is not answered but thrown, so the host asks again once its state is final. |
+| Create | `GET /linode/instances` (filter on the label), `GET /regions/{region}/availability`, `GET /linode/types`, `GET /images`, `POST /linode/instances` | Keyed on the label and a tag. The plugin tags the instance `hostpanel-service-<service id>`. An instance that holds the label and carries the tag of the same service is the earlier attempt (`AlreadyApplied` with its reference); an instance that holds the label without that tag makes the name `NameInvalid`. The plan (in stock in the location the host chose, or else the region of the settings) and the image are looked up first (`PackageUnknown`, `ImageUnknown`). The root password goes in `root_pass`, a key in `authorized_keys`, and the paid backups and the boot follow the product options (see Product options), off and booted by default. The call waits until the instance is running, or until it is off when the product option `booted` is `false`. An earlier attempt that is still being created is not answered but thrown, so the host asks again once its state is final. |
 | Start, stop | `POST /linode/instances/{id}/boot`, `.../shutdown` | The state is read first; an instance already in the wanted state is `AlreadyApplied`. After the call the plugin waits until the platform shows the state. An instance that is changing state makes the call throw so the host retries. |
 | Reboot | `POST /linode/instances/{id}/reboot` | Not waited for. An instance that is off is refused (`Other`). |
 | Suspend, unsuspend | plugin store, `shutdown` | Suspend sets the suspended mark in the plugin store first, then shuts the instance down. Start, reboot, plan change, rebuild and password reset are refused with `AccessDenied` while the mark is set. Unsuspend clears the mark and does not boot the instance. No tag is written. |
@@ -31,6 +31,7 @@ id (for example `g6-nanode-1`), an image is a Linode image id (for example `lino
 | Reset root password | `POST .../shutdown`, `POST /linode/instances/{id}/password`, `POST .../boot` | The platform documents the call as needing a powered off instance. The length of the password is checked first: one outside 7 to 128 characters (the plugin's own limit for a reset, see below) is `PasswordRejected` and nothing is changed. A running instance is then marked, shut down, given the password (`root_pass`) and booted again. The platform judges the strength of the password itself and documents no call that checks it without applying it, so a weak password is found only by the reset call, after the shutdown: the answer is HTTP 400 naming the field `root_pass`, which the plugin takes as `PasswordRejected`, a final answer the host does not retry, after it has booted the instance again and removed the mark. If another step is thrown after the shutdown, the plugin tries to boot the instance and remove the mark, and throws the original failure; a failed try leaves the mark, and the retry restores the instance. When the password is refused and the instance cannot be booted again, the failure of that boot is answered instead, because the refusal is final and no retry follows. |
 | Console | none | The API has no call for it (Lish works over SSH). A known instance answers `NotSupported`. |
 | Usage | `GET /linode/instances/{id}`, `.../stats`, `.../transfer` | Power state, the processor load (the latest sample of the statistics divided by the virtual processors of the plan, at most 100), the traffic used this month, the memory and disk of the plan and the monthly traffic the plan allows, in bytes. No memory or disk in use figures. |
+| Locations | `GET /regions`, `GET /linode/types`, `GET /regions/{region}/availability` for each region | Every page of regions is read. Only regions that offer instances (`Linodes`) and report `ok` are listed, once each, with the plans the region has in stock (see Locations below). |
 | Plans, images | `GET /linode/types`, `GET /regions/{region}/availability`, `GET /images` | Every page is read. A plan the stock list of the region does not name as in stock is left out, and images that are private, deprecated or not yet available are left out. |
 | List servers | `GET /linode/instances` | Pages of 100; the cursor is the number of the next page. |
 | Test connection | `GET /linode/instances` | Never throws for a platform that cannot be reached. The count is `results`; Linode reports no version. |
@@ -64,7 +65,7 @@ account. The token needs the scopes `linodes:read_write` and `images:read_only`;
 
 | Key | Meaning |
 |---|---|
-| `region` | The id of the region new instances are created in, for example `us-east`. Lower case letters, digits and hyphens, starting with a letter, 2 to 32 characters. Required. The plan list shows the plans this region has in stock. |
+| `region` | The id of the region new instances are created in when the host sends no location, for example `us-east`. Lower case letters, digits and hyphens, starting with a letter, 2 to 32 characters. Required. The plan list shows the plans this region has in stock. A location the host chose (from the location list) replaces it for that create; a location that is not a well formed region id is refused with `Other` before anything is sent, and the plan is looked up in the chosen region. |
 
 ## Product options
 
@@ -77,8 +78,8 @@ so a typo never buys the paid backups or leaves a server off. Options the plugin
 | `backups` | `enabled`, `disabled` | `disabled` | `enabled` enrols the new server in the paid Linode Backup service (`backups_enabled`). The platform adds a charge for it. |
 | `booted` | `true`, `false` | `true` | `false` leaves the new server powered off after it is created (`booted`). |
 
-The plugin needs host version 0.10.0 or later, because it reads the product options and the SSH key of a rebuild that
-Hostpanel.Sdk 3.11.0 adds to the contract.
+The plugin needs host version 0.12.0 or later, because it is built on Hostpanel.Sdk 3.19.0, which adds the location
+catalogue and the location of a create to the contract (3.11.0 added the product options and the SSH key of a rebuild).
 
 ## Behaviour to know
 
@@ -129,9 +130,11 @@ not against the real API. These points have not been checked and have to be befo
   `Account Limit reached. Please open a support ticket.` (no field; seen in
   <https://github.com/pulumi/templates/issues/184>). The plugin reads no reason text, so this is thrown as an
   `Unexpected` failure and the host retries; it is covered by `Create_AccountLimitReached_ThrowsUnexpectedAndCreatesNothing`.
-- **Locations:** the region is a single setting. The Hostpanel SDK (3.11.0) virtual server contract
-  (`IVirtualServerPlugin`) has only `ListPlansAsync` and `ListImagesAsync` as catalogue calls and no locations call, so
-  the plugin cannot offer a region catalogue to the host until the SDK adds one.
+- **Locations:** `GET /regions` answers the paged list of regions with `id`, `label` (for example `Newark, NJ`),
+  `country` (lower case, for example `us`), `capabilities` and `status` (`ok` or `outage`). The plugin offers a region as
+  a location only when its capabilities hold `Linodes` and its status is `ok`; the label is the name and the country is
+  upper cased. The API gives no separate city, so none is reported. The plans of a location are the ones its
+  `GET /regions/{region}/availability` list names as available, matched against `GET /linode/types` (read once).
 - **Release gate:** `GET /regions/{region}/availability` answers a plain JSON array of
   `{"region", "plan", "available"}`, lists every plan the region sells (a plan it does not list is not offered), and
   answers `404` with the `Not found` error for an unknown region. The documentation does not say that the list holds

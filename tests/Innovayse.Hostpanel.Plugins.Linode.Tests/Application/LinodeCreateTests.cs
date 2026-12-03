@@ -1,5 +1,6 @@
 using System.Net;
 using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Provisioning;
 using Innovayse.Hostpanel.Plugins.Linode.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.Linode.Domain.Exceptions;
 using Innovayse.Hostpanel.Plugins.Linode.Tests.Support;
@@ -46,6 +47,49 @@ public sealed class LinodeCreateTests
         Assert.Equal(instance.PublicIp, result.Value.IpAddress);
         Assert.Equal("2001:db8::2", result.Value.Ipv6Address);
         Assert.Null(result.Value.GeneratedPassword);
+    }
+
+    /// <summary>
+    /// A location the host chose replaces the region of the settings, and the plan is looked up in that region.
+    /// </summary>
+    [Fact]
+    public async Task Create_LocationChosenByTheHost_CreatesTheInstanceInThatRegion()
+    {
+        var context = ProviderHarness.Create() with { LocationId = "eu-west", Plan = new PanelPackage("g6-standard-1") };
+
+        var result = await Harness.Provider.CreateServerAsync(context, CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
+        Assert.Equal("eu-west", Assert.Single(Harness.Cloud.Instances.Values).Region);
+    }
+
+    /// <summary>
+    /// A location id that cannot be a region id is refused with <c>Other</c> before any request is sent.
+    /// </summary>
+    [Fact]
+    public async Task Create_LocationThatIsNoRegionId_IsRefusedBeforeAnyRequest()
+    {
+        var context = ProviderHarness.Create() with { LocationId = "../instances" };
+
+        var result = await Harness.Provider.CreateServerAsync(context, CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Refused, result.Outcome);
+        Assert.Equal(PanelRefusalReason.Other, result.Reason);
+        Assert.Empty(Harness.Cloud.Requests);
+    }
+
+    /// <summary>
+    /// A plan the chosen location does not have in stock is refused as unknown, and nothing is created.
+    /// </summary>
+    [Fact]
+    public async Task Create_PlanNotInStockInTheChosenLocation_IsPackageUnknown()
+    {
+        var context = ProviderHarness.Create() with { LocationId = "us-east", Plan = new PanelPackage("g6-dedicated-2") };
+
+        var result = await Harness.Provider.CreateServerAsync(context, CancellationToken.None);
+
+        Assert.Equal(PanelRefusalReason.PackageUnknown, result.Reason);
+        Assert.Empty(Harness.Cloud.Instances);
     }
 
     /// <summary>

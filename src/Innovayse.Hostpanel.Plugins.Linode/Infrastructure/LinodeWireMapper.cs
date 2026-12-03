@@ -103,6 +103,31 @@ internal static class LinodeWireMapper
     }
 
     /// <summary>
+    /// Maps a region to a location without its plans, leaving it out unless instances can be created there now: the
+    /// region must offer the <c>Linodes</c> capability and report the status <c>ok</c>. The label is the name; Linode
+    /// gives no separate city, so the city is not set. The country code is upper cased and kept only when it is two
+    /// ASCII letters.
+    /// </summary>
+    /// <param name="wire">The region.</param>
+    /// <returns>The location, or <see langword="null"/> for a region the plugin leaves out.</returns>
+    public static VirtualServerLocation? ToLocation(LinodeRegionWire wire)
+    {
+        if (wire.Id is not { } id
+            || !LinodeRegions.IsValid(id)
+            || string.IsNullOrWhiteSpace(wire.Label)
+            || wire.Status != LinodeRegionFacts.StatusOk
+            || wire.Capabilities?.Contains(LinodeRegionFacts.InstancesCapability, StringComparer.Ordinal) != true)
+        {
+            return null;
+        }
+
+        var country = wire.Country is { Length: 2 } code && code.All(char.IsAsciiLetter)
+            ? code.ToUpperInvariant()
+            : null;
+        return new VirtualServerLocation(id, wire.Label, country, null, null);
+    }
+
+    /// <summary>
     /// Collects the plans a region has in stock.
     /// </summary>
     /// <param name="wire">The answer: one entry for each plan of the region.</param>

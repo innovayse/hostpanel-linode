@@ -2,9 +2,9 @@
   "manifestVersion": 2,
   "id": "linode",
   "name": "Linode",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "author": "Innovayse",
-  "description": "Virtual servers on Linode (Akamai): create, start, shut down, reboot, suspend, unsuspend, delete, rebuild, change the plan, reset the root password (an SSH key can be authorized on a rebuild, and the product options backups and booted choose the paid backups and the power state of a new server), usage with processor load and traffic used, plan and image lists and instance listing.",
+  "description": "Virtual servers on Linode (Akamai): create, start, shut down, reboot, suspend, unsuspend, delete, rebuild, change the plan, reset the root password (an SSH key can be authorized on a rebuild, and the product options backups and booted choose the paid backups and the power state of a new server), usage with processor load and traffic used, plan, image and location lists and instance listing.",
   "type": "Provisioning",
   "category": "Hosting / Provisioning",
   "color": "#f38b00",
@@ -13,7 +13,8 @@
   "entryPoint": "Innovayse.Hostpanel.Plugins.Linode.Application.LinodeProvisioningProvider",
   "sdkVersion": "1.0",
   "license": "Proprietary",
-  "minHostVersion": "0.10.0",
+  "sdkPackageVersion": "3.19.0",
+  "minHostVersion": "0.12.0",
   "permissions": [],
   "documentationUrl": "https://github.com/innovayse/hostpanel-linode#readme",
   "supportUrl": "https://github.com/innovayse/hostpanel-linode/issues",
@@ -21,7 +22,8 @@
   "integrationsCategory": "Provisioning",
   "capabilities": [
     "virtualServer",
-    "virtualServerList"
+    "virtualServerList",
+    "virtualServerLocations"
   ],
   "serverModules": [
     "linode"
@@ -32,7 +34,7 @@
       "label": "Region",
       "type": "text",
       "required": true,
-      "description": "The id of the Linode region new servers are created in, for example us-east. Lower case letters, digits and hyphens.",
+      "description": "The id of the Linode region new servers are created in when the product chooses no location, for example us-east. Lower case letters, digits and hyphens.",
       "placeholder": "us-east"
     }
   ]

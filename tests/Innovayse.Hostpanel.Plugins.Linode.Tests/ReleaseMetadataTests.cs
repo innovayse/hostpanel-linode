@@ -74,8 +74,8 @@ public sealed class ReleaseMetadataTests
         Assert.NotNull(minimum);
         Assert.Matches(StrictVersion, minimum);
         Assert.True(
-            Version.Parse(minimum) >= new Version(0, 10, 0),
-            "The SDK 3.11.0 is first shipped by host 0.10.0, so an older minimum is refused by the marketplace.");
+            Version.Parse(minimum) >= new Version(0, 11, 0),
+            "The SDK 3.19.0 is first shipped by host 0.12.0, so an older minimum is refused by the marketplace.");
         if (maximum is not null)
         {
             Assert.Matches(StrictVersion, maximum);

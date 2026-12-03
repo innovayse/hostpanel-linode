@@ -54,6 +54,16 @@ public interface ILinodeApi
     Task<LinodeResult<IReadOnlyList<VirtualServerPlan>>> ListPlansAsync(string region, CancellationToken ct);
 
     /// <summary>
+    /// Lists the regions instances can be created in now, every region once, each with the plans it has in stock.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>
+    /// The locations; the id of a location is the region id, and its plans are the ones <see cref="ListPlansAsync"/>
+    /// lists for that region.
+    /// </returns>
+    Task<LinodeResult<IReadOnlyList<VirtualServerLocation>>> ListLocationsAsync(CancellationToken ct);
+
+    /// <summary>
     /// Finds a plan by its id.
     /// </summary>
     /// <param name="region">The id of the region the plan must be in stock in.</param>

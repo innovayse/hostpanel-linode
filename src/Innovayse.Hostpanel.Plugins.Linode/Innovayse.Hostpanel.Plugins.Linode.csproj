@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>Innovayse.Hostpanel.Plugins.Linode</AssemblyName>
     <RootNamespace>Innovayse.Hostpanel.Plugins.Linode</RootNamespace>
-    <Version>1.3.2</Version>
+    <Version>1.4.0</Version>
     <Description>Linode virtual server plugin for Hostpanel: Linodes, plans, images, power, rebuild, usage and listing.</Description>
   </PropertyGroup>
 

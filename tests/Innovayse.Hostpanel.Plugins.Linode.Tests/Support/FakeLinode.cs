@@ -31,6 +31,20 @@ internal sealed class FakeLinode : HttpMessageHandler
     private static readonly string[] KnownRegions = ["us-east", "eu-west"];
 
     /// <summary>
+    /// The regions <c>GET /regions</c> lists: the two known ones, one listed twice, one in an outage, one without
+    /// instances, and one whose stock list the platform does not know.
+    /// </summary>
+    private static readonly (string Id, string Label, string Country, string[] Capabilities, string Status)[] RegionList =
+    [
+        ("us-east", "Newark, NJ", "us", ["Linodes", "Block Storage"], "ok"),
+        ("eu-west", "London, UK", "gb", ["Linodes"], "ok"),
+        ("us-east", "Newark, NJ", "us", ["Linodes", "Block Storage"], "ok"),
+        ("ap-south", "Singapore, SG", "sg", ["Linodes"], "outage"),
+        ("us-iad", "Washington, DC", "us", ["Object Storage"], "ok"),
+        ("br-gru", "Sao Paulo, BR", "br", ["Linodes"], "ok"),
+    ];
+
+    /// <summary>
     /// The plans the fake offers: one is listed twice, one is in stock in one region only, one is sold out in one
     /// region and one is in stock nowhere.
     /// </summary>
@@ -393,6 +407,25 @@ internal sealed class FakeLinode : HttpMessageHandler
     }
 
     /// <summary>
+    /// Describes a region as <c>GET /regions</c> lists it.
+    /// </summary>
+    /// <param name="region">The region.</param>
+    /// <returns>The region's members.</returns>
+    private static Dictionary<string, object?> RegionJson(
+        (string Id, string Label, string Country, string[] Capabilities, string Status) region)
+    {
+        return new Dictionary<string, object?>
+        {
+            ["id"] = region.Id,
+            ["label"] = region.Label,
+            ["country"] = region.Country,
+            ["capabilities"] = region.Capabilities,
+            ["status"] = region.Status,
+            ["site_type"] = "core",
+        };
+    }
+
+    /// <summary>
     /// Describes the stock of a region.
     /// </summary>
     /// <param name="region">The id of the region.</param>
@@ -455,6 +488,7 @@ internal sealed class FakeLinode : HttpMessageHandler
                 WithInstance(id, instance => RunAction(instance, action, request)),
             ("GET", ["linode", "types"]) => Page(Plans.Select(PlanJson).ToList(), request.Query),
             ("GET", ["images"]) => Page(Images.Select(ImageJson).ToList(), request.Query),
+            ("GET", ["regions"]) => Page(RegionList.Select(RegionJson).ToList(), request.Query),
             ("GET", ["regions", var region, "availability"]) => KnownRegions.Contains(region)
                 ? Json(HttpStatusCode.OK, AvailabilityJson(region))
                 : Error(HttpStatusCode.NotFound),

@@ -245,6 +245,63 @@ public sealed class LinodeReadTests
     }
 
     /// <summary>
+    /// The locations are the regions instances can be created in now, once each, with the upper cased country code and
+    /// the plans each region has in stock; a region in an outage and one without instances are left out, and a region
+    /// whose stock list the platform does not know is listed with no plan.
+    /// </summary>
+    [Fact]
+    public async Task ListLocations_ListsTheRegionsThatTakeInstancesWithThePlansInStock()
+    {
+        var result = await Harness.Provider.ListLocationsAsync(
+            new VirtualServerCatalogContext(ProviderHarness.Server()),
+            CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Succeeded, result.Outcome);
+        Assert.Equal(new[] { "us-east", "eu-west", "br-gru" }, result.Value!.Select(location => location.Id).ToArray());
+        var east = result.Value!.Single(location => location.Id == "us-east");
+        Assert.Equal("Newark, NJ", east.Name);
+        Assert.Equal("US", east.CountryCode);
+        Assert.Null(east.City);
+        Assert.Equal(new[] { "g6-nanode-1", "g6-standard-2", "g6-standard-4" }, east.AvailablePlans!.ToArray());
+        var west = result.Value!.Single(location => location.Id == "eu-west");
+        Assert.Contains("g6-dedicated-2", west.AvailablePlans!);
+        Assert.Empty(result.Value!.Single(location => location.Id == "br-gru").AvailablePlans!);
+    }
+
+    /// <summary>
+    /// The location catalogue meets the SDK's contract: ids once each, two letter country codes, and only plans the
+    /// plan list knows. The plan list of the settings' region is a subset of every plan, so the check is run with the
+    /// region whose stock holds every plan a location names.
+    /// </summary>
+    [Fact]
+    public async Task ListLocations_IsAWellFormedCatalogue()
+    {
+        var harness = new ProviderHarness("eu-west");
+
+        await VirtualServerContract.AssertLocationsAreWellFormedAsync(
+            harness.Provider,
+            new VirtualServerCatalogContext(ProviderHarness.Server()));
+    }
+
+    /// <summary>
+    /// The locations are read from <c>GET /regions</c> and the stock list of each region, with the plans read once.
+    /// </summary>
+    [Fact]
+    public async Task ListLocations_ReadsTheRegionsAndEachStockListAndThePlansOnce()
+    {
+        await Harness.Provider.ListLocationsAsync(
+            new VirtualServerCatalogContext(ProviderHarness.Server()),
+            CancellationToken.None);
+
+        Assert.Contains(Harness.Cloud.Requests, request => request.Path == "/v4/regions");
+        Assert.Single(Harness.Cloud.Requests, request => request.Path == "/v4/linode/types");
+        Assert.Contains(Harness.Cloud.Requests, request => request.Path == "/v4/regions/us-east/availability");
+        Assert.Contains(Harness.Cloud.Requests, request => request.Path == "/v4/regions/eu-west/availability");
+        Assert.DoesNotContain(Harness.Cloud.Requests, request => request.Path == "/v4/regions/ap-south/availability");
+        Assert.All(Harness.Cloud.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
+    }
+
+    /// <summary>
     /// Lists that span several pages are read to the end by following the page numbers.
     /// </summary>
     [Fact]

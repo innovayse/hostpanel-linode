@@ -156,6 +156,26 @@ internal sealed class LinodeReadOperations
     }
 
     /// <summary>
+    /// Lists the regions instances can be created in, each with the plans it has in stock.
+    /// </summary>
+    /// <param name="api">The client of the account.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Every location once, or a refusal.</returns>
+    /// <exception cref="LinodeApiException">
+    /// The platform answered something that leaves the outcome unknown.
+    /// </exception>
+    public async Task<ValueResult<IReadOnlyList<VirtualServerLocation>, PanelRefusalReason>> ListLocationsAsync(
+        ILinodeApi api,
+        CancellationToken ct)
+    {
+        var locations = await api.ListLocationsAsync(ct);
+        return locations.Failure is { } failure
+            ? ValueResult<IReadOnlyList<VirtualServerLocation>, PanelRefusalReason>.Refused(
+                LinodeErrors.ToRefusal(failure))
+            : ValueResult<IReadOnlyList<VirtualServerLocation>, PanelRefusalReason>.Done(locations.Value);
+    }
+
+    /// <summary>
     /// Lists one page of the instances of the account. The cursor is the number of the next page that the previous
     /// page handed out, so a listing that follows the cursors to the end sees every instance that exists throughout
     /// it; one that is created or deleted while the listing runs can shift the pages.

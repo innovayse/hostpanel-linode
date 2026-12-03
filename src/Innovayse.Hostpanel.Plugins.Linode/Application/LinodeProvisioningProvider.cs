@@ -36,7 +36,7 @@ namespace Innovayse.Hostpanel.Plugins.Linode.Application;
 /// password the first attempt set. A plan change and a root password reset power a running instance off, so they mark
 /// it first and bring it back to the running state at the end.
 /// </remarks>
-public sealed class LinodeProvisioningProvider : ProvisioningProviderBase, IVirtualServerListPlugin
+public sealed class LinodeProvisioningProvider : ProvisioningProviderBase, IVirtualServerListPlugin, IVirtualServerLocationPlugin
 {
     /// <summary>
     /// The plugin id as declared in plugin.json.
@@ -124,7 +124,7 @@ public sealed class LinodeProvisioningProvider : ProvisioningProviderBase, IVirt
         return OnAccountAsync(
             context.Server,
             Denied<VirtualServerInstance>(),
-            api => _lifecycle.CreateAsync(api, context, ConfiguredRegion(), ct));
+            api => _lifecycle.CreateAsync(api, context, context.LocationId?.Trim() ?? ConfiguredRegion(), ct));
     }
 
     /// <inheritdoc/>
@@ -225,6 +225,17 @@ public sealed class LinodeProvisioningProvider : ProvisioningProviderBase, IVirt
             context.Server,
             Denied<IReadOnlyList<VirtualServerImage>>(),
             api => _reads.ListImagesAsync(api, ct));
+    }
+
+    /// <inheritdoc/>
+    public Task<ValueResult<IReadOnlyList<VirtualServerLocation>, PanelRefusalReason>> ListLocationsAsync(
+        VirtualServerCatalogContext context,
+        CancellationToken ct)
+    {
+        return OnAccountAsync(
+            context.Server,
+            Denied<IReadOnlyList<VirtualServerLocation>>(),
+            api => _reads.ListLocationsAsync(api, ct));
     }
 
     /// <inheritdoc/>

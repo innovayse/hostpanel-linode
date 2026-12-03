@@ -37,6 +37,11 @@ public static class LinodeOperations
     public const string ListPlans = "list plans";
 
     /// <summary>
+    /// Reads the regions.
+    /// </summary>
+    public const string ListRegions = "list regions";
+
+    /// <summary>
     /// Reads which plans a region has in stock.
     /// </summary>
     public const string ListAvailability = "list plan availability";

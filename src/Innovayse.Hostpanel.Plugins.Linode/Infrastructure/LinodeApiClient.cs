@@ -122,31 +122,111 @@ internal sealed class LinodeApiClient : ILinodeApi
         string region,
         CancellationToken ct)
     {
-        var stockCall = LinodeCall.Get(
-            LinodeOperations.ListAvailability,
-            LinodePaths.RegionAvailability(region),
-            []);
-        var stock = await _sender.SendAsync<List<LinodeAvailabilityWire>>(stockCall, ct);
-        if (stock.Failure == LinodeFailure.NotFound)
-        {
-            // A region the platform does not know has no plans to order in it.
-            return LinodeResult<IReadOnlyList<VirtualServerPlan>>.Accept([]);
-        }
-
+        var stock = await StockAsync(region, ct);
         if (stock.Failure is { } stockFailure)
         {
             return LinodeResult<IReadOnlyList<VirtualServerPlan>>.Fail(stockFailure);
         }
 
-        var inStock = LinodeWireMapper.ToStock(stock.Value, region);
-        var plans = await ReadAllAsync<LinodeTypeWire, VirtualServerPlan>(
-            query => LinodeCall.Get(LinodeOperations.ListPlans, LinodePaths.Types, query),
-            wire => LinodeWireMapper.ToPlan(wire, inStock),
-            ct);
+        if (stock.Value.Count == 0)
+        {
+            return LinodeResult<IReadOnlyList<VirtualServerPlan>>.Accept([]);
+        }
+
+        var plans = await ReadPlansAsync(ct);
         return plans.Failure is { } failure
             ? LinodeResult<IReadOnlyList<VirtualServerPlan>>.Fail(failure)
-            : LinodeResult<IReadOnlyList<VirtualServerPlan>>.Accept(
-                plans.Value.DistinctBy(plan => plan.Name).ToList());
+            : LinodeResult<IReadOnlyList<VirtualServerPlan>>.Accept(InStock(plans.Value, stock.Value));
+    }
+
+    /// <inheritdoc/>
+    public async Task<LinodeResult<IReadOnlyList<VirtualServerLocation>>> ListLocationsAsync(CancellationToken ct)
+    {
+        var regions = await ReadAllAsync<LinodeRegionWire, VirtualServerLocation>(
+            query => LinodeCall.Get(LinodeOperations.ListRegions, LinodePaths.Regions, query),
+            LinodeWireMapper.ToLocation,
+            ct);
+        if (regions.Failure is { } regionFailure)
+        {
+            return LinodeResult<IReadOnlyList<VirtualServerLocation>>.Fail(regionFailure);
+        }
+
+        var unique = regions.Value.DistinctBy(location => location.Id).ToList();
+        if (unique.Count == 0)
+        {
+            return LinodeResult<IReadOnlyList<VirtualServerLocation>>.Accept([]);
+        }
+
+        // The plans are read once and matched against the stock list of each region.
+        var plans = await ReadPlansAsync(ct);
+        if (plans.Failure is { } planFailure)
+        {
+            return LinodeResult<IReadOnlyList<VirtualServerLocation>>.Fail(planFailure);
+        }
+
+        var locations = new List<VirtualServerLocation>(unique.Count);
+        foreach (var location in unique)
+        {
+            var stock = await StockAsync(location.Id, ct);
+            if (stock.Failure is { } stockFailure)
+            {
+                return LinodeResult<IReadOnlyList<VirtualServerLocation>>.Fail(stockFailure);
+            }
+
+            var available = InStock(plans.Value, stock.Value).Select(plan => plan.Name).ToList();
+            locations.Add(location with { AvailablePlans = available });
+        }
+
+        return LinodeResult<IReadOnlyList<VirtualServerLocation>>.Accept(locations);
+    }
+
+    /// <summary>
+    /// Reads every plan of the account, as the platform describes it.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The plans, or the refusal.</returns>
+    private Task<LinodeResult<IReadOnlyList<LinodeTypeWire>>> ReadPlansAsync(CancellationToken ct)
+    {
+        return ReadAllAsync<LinodeTypeWire, LinodeTypeWire>(
+            query => LinodeCall.Get(LinodeOperations.ListPlans, LinodePaths.Types, query),
+            wire => wire,
+            ct);
+    }
+
+    /// <summary>
+    /// Reads the ids of the plans a region has in stock from <c>GET /regions/{region}/availability</c>.
+    /// </summary>
+    /// <param name="region">The id of the region, which passed <see cref="LinodeRegions.IsValid"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The ids; empty for a region the platform does not know.</returns>
+    private async Task<LinodeResult<HashSet<string>>> StockAsync(string region, CancellationToken ct)
+    {
+        var call = LinodeCall.Get(LinodeOperations.ListAvailability, LinodePaths.RegionAvailability(region), []);
+        var stock = await _sender.SendAsync<List<LinodeAvailabilityWire>>(call, ct);
+        if (stock.Failure == LinodeFailure.NotFound)
+        {
+            // A region the platform does not know has no plans to order in it.
+            return LinodeResult<HashSet<string>>.Accept([]);
+        }
+
+        return stock.Failure is { } failure
+            ? LinodeResult<HashSet<string>>.Fail(failure)
+            : LinodeResult<HashSet<string>>.Accept(LinodeWireMapper.ToStock(stock.Value, region));
+    }
+
+    /// <summary>
+    /// Maps the plans a stock list names as in stock, once each.
+    /// </summary>
+    /// <param name="plans">Every plan of the account.</param>
+    /// <param name="inStock">The ids of the plans in stock.</param>
+    /// <returns>The plans in stock, in the order the platform lists them.</returns>
+    private static List<VirtualServerPlan> InStock(IReadOnlyList<LinodeTypeWire> plans, ISet<string> inStock)
+    {
+        return plans
+            .Select(wire => LinodeWireMapper.ToPlan(wire, inStock))
+            .OfType<VirtualServerPlan>()
+            .DistinctBy(plan => plan.Name)
+            .ToList();
     }
 
     /// <inheritdoc/>
